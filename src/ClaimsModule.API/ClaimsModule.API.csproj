@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ClaimsModule.Application\ClaimsModule.Application.csproj" />
+    <ProjectReference Include="..\..\src\ClaimsModule.Infrastructure\ClaimsModule.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\ClaimsModule.Persistence\ClaimsModule.Persistence.csproj" />
+  </ItemGroup>
+
+</Project>
