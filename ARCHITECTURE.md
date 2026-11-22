@@ -1,0 +1,507 @@
+# ClaimsModule Architecture
+
+> **Status: Phase 1 draft (design only, no code yet).** Sections marked _(Phase N)_ are filled in when that phase is built. Open questions are in [section 10](#10-open-questions).
+
+ClaimsModule is a standalone vertical slice of an insurance Claims Management system. It covers First Notice of Loss (FNOL) intake, the claim lifecycle, reserve management with authority-based approval, simulated general-ledger (GL) posting, document storage and an immutable audit log.
+
+- **Backend:** .NET 9 Web API, built with Clean Architecture, CQRS through MediatR, and EF Core 9 on SQL Server, with Hangfire for background jobs.
+- **Frontend:** Angular with Angular Material.
+- **Hosting:** Azure.
+
+Sources of truth:
+- `DICEUS_Fullstack_Technical_Assessment.docx`: stack, architecture, deliverables
+- `Claims_Module_Candidate_Specification.docx` ("the spec"): business rules, entities, API and UI behaviour
+
+Guidelines: Microsoft .NET guidance by default. Where the task documents differ, they win, and the difference is noted here.
+
+---
+
+## 1. Solution structure
+
+```
+ClaimsModule.sln
+├── src/
+│   ├── ClaimsModule.Domain/            # Entities, value objects, enums, domain events, domain services. No package references except MediatR.Contracts.
+│   ├── ClaimsModule.Application/       # Commands, queries, handlers, validators, DTOs, AutoMapper profiles, pipeline behaviours, interfaces
+│   ├── ClaimsModule.Persistence/       # DbContext, entity configurations, interceptors, migrations, seed data, repositories, Unit of Work
+│   ├── ClaimsModule.Infrastructure/    # Storage services, Hangfire jobs, current user, clock, job scheduler
+│   └── ClaimsModule.API/               # Controllers, exception handler, auth, Swagger, DI composition root
+├── tests/
+│   ├── ClaimsModule.Domain.Tests/      # xUnit: aggregates, state machine, authority policy
+│   ├── ClaimsModule.Application.Tests/ # xUnit: validators, handlers (repository fakes)
+│   └── ClaimsModule.IntegrationTests/  # WebApplicationFactory + Testcontainers SQL Server
+└── web/claims-ui/                      # Angular app
+```
+
+### Dependency rule
+
+```mermaid
+flowchart LR
+    API --> Application
+    API --> Infrastructure
+    API --> Persistence
+    Infrastructure --> Application
+    Persistence --> Application
+    Application --> Domain
+```
+
+- **Domain** depends on nothing. Domain events implement `INotification` from the dependency-free `MediatR.Contracts` package, so Domain never references MediatR itself.
+- **Application** defines the ports it needs (`IClaimRepository`, `IUnitOfWork`, `IStorageService`, `IAuditLogService`, `IBackgroundJobScheduler`, `ICurrentUser`, `IReadDbContext`). Persistence and Infrastructure implement them.
+- **API** is the only composition root. Each lower project exposes one `AddXxx(this IServiceCollection, IConfiguration)` extension method.
+- **Persistence vs Infrastructure:** the split is required by the assessment. Persistence owns everything EF Core. Infrastructure owns everything outside the process (Blob, Hangfire, identity).
+
+---
+
+## 2. Domain model
+
+### 2.1 Aggregates
+
+An aggregate is a cluster of objects that must stay consistent together inside one transaction. The boundaries follow the spec's concurrency hint: `RowVer` sits on **Claims** and **ClaimReserveComponents**, so those two are aggregate roots.
+
+```mermaid
+classDiagram
+    direction LR
+    class Claim {
+        <<Aggregate root>>
+        ClaimNumber
+        Status
+        Severity
+        PolicyId?
+        AssignedHandlerId?
+        ReserveLimitOverride
+        RowVer
+    }
+    class LossEvent
+    class ClaimParty
+    class ClaimRiskObject
+    class ClaimValidationIssue
+    Claim "1" *-- "1" LossEvent
+    Claim "1" *-- "*" ClaimParty
+    Claim "1" *-- "*" ClaimRiskObject
+    Claim "1" *-- "*" ClaimValidationIssue
+
+    class ReserveComponent {
+        <<Aggregate root>>
+        ComponentType
+        CurrentAmount
+        Status
+        NextChangeSequence
+        RowVer
+    }
+    class ReserveTransaction {
+        Amount : Money
+        ApprovalStatus
+        PostingStatus
+        ChangeSequence
+        IdempotencyKey
+    }
+    ReserveComponent "1" *-- "*" ReserveTransaction
+
+    class ClaimDocument {
+        <<Aggregate root>>
+    }
+    class ClaimAuditLogEntry {
+        <<Append-only>>
+    }
+    class Policy {
+        <<Read-only reference>>
+    }
+
+    ReserveComponent ..> Claim : ClaimId
+    ClaimDocument ..> Claim : ClaimId
+    ClaimAuditLogEntry ..> Claim : ClaimId
+    Claim ..> Policy : PolicyId
+```
+
+| Aggregate | Owns | Why it's its own aggregate |
+| --- | --- | --- |
+| **Claim** | LossEvent (1:1), ClaimParties, ClaimRiskObjects, ClaimValidationIssues | Status transitions depend on parties and validation issues, so they must be checked together. |
+| **ReserveComponent** | ReserveTransactions (table `ReserveHistory`) | One per component type per claim. The change sequence and balance must stay consistent, and they change far more often than the claim itself. |
+| **ClaimDocument** | — | No rule ties a document to other claim data. Uploads shouldn't lock or load the claim. |
+| **ClaimAuditLogEntry** | — | Append-only, written only through `IAuditLogService`. |
+| **Policy, CauseOfLossCode, ClaimStatusTransition, AppUser** | — | Seeded reference data, read-only in this module. |
+
+**One rule spans aggregates.** BR-R-05 caps the total approved reserves on a claim at $10M, and that total spans all ReserveComponents. Two approvals on different components could each pass the check at the same moment. To prevent that, every approval also **touches the Claim** by raising its `ReserveVersion`, which changes its `RowVer`. Concurrent approvals on the same claim then conflict, and one of them gets a 409. This is cheaper than locking and easy to explain.
+
+### 2.2 Entities
+
+`Claim`, `LossEvent`, `ClaimParty`, `ClaimRiskObject`, `ClaimValidationIssue`, `ReserveComponent`, `ReserveTransaction`, `ClaimDocument`, `ClaimAuditLogEntry`, `Policy`, `CauseOfLossCode`, `ClaimStatusTransition`, `AppUser`.
+
+- Entities expose behaviour, not setters, for example `claim.TransitionTo(...)`, `claim.AddParty(...)` and `component.Submit(...)`. Collections are exposed as `IReadOnlyCollection<T>`.
+- **Added beyond the spec's entity list:**
+  - `ClaimValidationIssue`: closure condition CC-02 and rule BR-C-02 need validation issues stored, with a status (Open / Acknowledged / Resolved).
+  - `ClaimNumberSequence`: the atomic counter (see 4.4).
+  - `AppUser`: seeded mock users for names, roles and test logins.
+- **Naming:** the table `ReserveHistory` maps to the entity `ReserveTransaction`. The spec itself calls these "reserve transactions", and a singular entity named "History" reads badly.
+
+### 2.3 Value objects
+
+| Value object | Purpose |
+| --- | --- |
+| `Money` (Amount `decimal(19,4)`, Currency `char(3)`) | All monetary values. Currency is always `USD` for now, so multi-currency becomes a data change, not a schema change. Mapped as an EF Core complex property. |
+| `ClaimNumber` | Formats and parses `CLM-{YYYY}-{0000000}`. |
+| `ContactInfo` (Email, Phone) | Party contact details. |
+| `PostingIdempotencyKey` | Builds `Reserve:{ReserveComponentId}:Change:{ChangeSequence}`. |
+
+### 2.4 Enumerations (stored as `NVARCHAR(50)` strings through value conversion)
+
+`ClaimStatus` (Draft, Open, UnderInvestigation, PendingPayment, Closed, Reopened, Withdrawn), `ClaimSeverity`, `PartyRole`, `PartyType`, `AssetType`, `ReserveComponentType` (Indemnity, Expense, ALAE, SubrogationRecoverable), `ReserveTransactionType` (Add, Adjust, Reverse), `ApprovalStatus` (AutoApproved, PendingApproval, Approved, Rejected, Cancelled), `PostingStatus` (NotApplicable, Pending, Posted, Failed), `ReserveComponentStatus`, `ValidationSeverity`, `ValidationIssueStatus`, `DocumentType`, `UserRole` (Handler, Supervisor, Manager), `PerilCategory`.
+
+`NotApplicable` is our addition to the spec's posting statuses (Pending, Posted, Failed, Cancelled). It is the posting status of a transaction that is still pending approval, was rejected, or was cancelled, so it is never mistaken for one waiting to post.
+
+Audit event types are string constants (`AuditEventTypes.ClaimCreated = "CLAIM_CREATED"` and so on), so new events need no enum migration.
+
+### 2.5 Domain services and policies
+
+- **`ReserveAuthorityPolicy`**: maps a transaction amount to the required authority (None, Supervisor or Manager) and checks whether a user's role covers it. Thresholds come from `ReserveAuthorityOptions` ($10,000 and $100,000 by default) and are passed in as plain values, so Domain stays free of configuration code.
+- **`ClaimStatusTransitionRules`**: the guard conditions per transition (closure conditions CC-01 to CC-04, at least one claimant, at least one approved reserve). Which status pairs are allowed, and which role each needs, is read from the `ClaimStatusTransitions` table (see 4.3).
+
+### 2.6 Domain events
+
+Aggregates raise events into an internal list. The Unit of Work dispatches them (see 4.2).
+
+| Event | Raised by | Handlers |
+| --- | --- | --- |
+| `ClaimCreated` | `Claim.Create` | Audit `CLAIM_CREATED` |
+| `ValidationIssueRaised` | `Claim` | Audit `VALIDATION_ISSUE_ADDED` |
+| `ClaimStatusChanged` | `Claim.TransitionTo` | Audit `STATUS_CHANGED` (+ `CLAIM_CLOSED` / `CLAIM_REOPENED`) |
+| `PartyAdded` / `PartyRemoved` | `Claim` | Audit |
+| `ReserveTransactionSubmitted` | `ReserveComponent.Submit` | Audit `RESERVE_CREATED` |
+| `ReserveTransactionAutoApproved` | `ReserveComponent.Submit` | Audit `RESERVE_AUTO_APPROVED`; **after commit:** enqueue GL posting |
+| `ReserveTransactionApproved` | `ReserveComponent.Approve` | Audit `RESERVE_APPROVED`; **after commit:** enqueue GL posting |
+| `ReserveTransactionRejected` / `Retracted` | `ReserveComponent` | Audit |
+| `ReserveLimitOverrideSet` | `Claim` | Audit (an event type we added) |
+| `DocumentUploaded` | `ClaimDocument.Create` | Audit `DOCUMENT_UPLOADED` |
+
+---
+
+## 3. Data model
+
+Conventions from spec section 15 apply to every table: `UNIQUEIDENTIFIER` primary keys with a `NEWSEQUENTIALID()` default, `DECIMAL(19,4)` money, `DATETIMEOFFSET(7)` in UTC, `NVARCHAR(50/255/MAX)`, and `BIT NOT NULL DEFAULT 0` flags.
+
+```mermaid
+erDiagram
+    Policies ||--o{ Claims : "PolicyId (nullable)"
+    CauseOfLossCodes ||--o{ LossEvents : CauseOfLossCode
+    Claims ||--|| LossEvents : has
+    Claims ||--o{ ClaimParties : has
+    Claims ||--o{ ClaimRiskObjects : has
+    Claims ||--o{ ClaimValidationIssues : has
+    Claims ||--o{ ClaimReserveComponents : has
+    ClaimReserveComponents ||--o{ ReserveHistory : "transactions"
+    Claims ||--o{ ClaimDocuments : has
+    Claims ||--o{ ClaimAuditLog : has
+    AppUsers ||--o{ Claims : AssignedHandlerId
+```
+
+Additional tables: `ClaimStatusTransitions` (FromStatus, ToStatus, RequiredRole), `ClaimNumberSequences` (OrganizationEntityId, Year, LastValue), `IdempotentRequests` (_Phase 3_), and the `HangFire` schema.
+
+**Cross-cutting columns as EF shadow properties.** Tenant, soft delete and user-audit columns (`OrganizationEntityId`, `IsDeleted`, `DeletedAt`, `CreatedAt`, `UpdatedAt`, `UserCreated`, `UserModified`) are shadow properties. A single model-building loop adds them to every entity, and a `SaveChangesInterceptor` sets their values. Domain classes stay focused on business data. Queries reach these columns with `EF.Property<T>(e, "UpdatedAt")` where needed (the SLA job).
+
+**Global query filters** on every entity: `!IsDeleted && OrganizationEntityId == _currentOrganizationEntityId`. Audit log entries and reserve transactions are never soft-deleted, but they carry the columns anyway to keep the conventions uniform.
+
+**Key indexes:**
+- Unique `(OrganizationEntityId, ClaimNumber)`
+- Unique `ReserveHistory.IdempotencyKey`
+- Unique `(ReserveComponentId, ChangeSequence)`
+- Unique `(ClaimId, ComponentType)` on components
+- `ClaimAuditLog (ClaimId, EventType, CreatedAt DESC)`, used by the audit tab and SLA deduplication
+- `Claims (Status, UpdatedAt)`, used by the SLA scan
+
+**Seed data** via `HasData`: one organisation GUID, 10 cause of loss codes, 5 policies, the transition table, and 3 mock users (handler, supervisor, manager).
+
+---
+
+## 4. Key flows
+
+### 4.1 CQRS request pipeline
+
+```mermaid
+sequenceDiagram
+    participant C as Controller
+    participant M as MediatR
+    participant L as LoggingBehaviour
+    participant V as ValidationBehaviour
+    participant H as Command handler
+    participant A as Aggregate
+    participant U as Unit of Work
+    C->>M: Send(CreateClaimCommand)
+    M->>L: log + correlation id
+    L->>V: run FluentValidation validators
+    V-->>C: 422 if invalid (ValidationException)
+    V->>H: Handle
+    H->>A: Claim.Create(...) raises ClaimCreated
+    H->>U: SaveChangesAsync()
+    U->>U: begin tx, dispatch domain events (audit writes), save, commit
+    U->>U: after commit: post-commit handlers (enqueue GL job)
+    H-->>C: ClaimCreatedDto
+```
+
+- **Commands** load aggregates through repositories, call domain methods, and save through `IUnitOfWork`. They return a small result DTO.
+- **Queries** never touch repositories or the Unit of Work. They read through `IReadDbContext` (`AsNoTracking` `IQueryable<T>`) and use AutoMapper `ProjectTo<TDto>` to produce SQL-side projections. This is the "read side" of CQRS without the cost of a separate read store.
+- **Validation has two layers.** FluentValidation checks input shape and reference data on the command; for example BR-C-05 uses an async validator that checks the cause of loss code exists and is active. Aggregates enforce state rules and throw `BusinessRuleViolationException`.
+
+### 4.2 Unit of Work and domain event dispatch
+
+`SaveChangesAsync` on the Unit of Work:
+
+1. Opens a transaction (inside an `ExecutionStrategy`, for Azure SQL transient retries).
+2. Collects domain events from the tracked aggregates and dispatches them through `IPublisher`. Handlers write audit entries through `IAuditLogService`, which adds them to the same `DbContext`.
+3. Repeats until no new events appear, then calls `SaveChanges` and commits. **The audit entries are therefore atomic with the change they describe.**
+4. After the commit, runs `IPostCommitHandler`s. This is where GL posting jobs are enqueued.
+
+**Why the jobs are enqueued after the commit:** a job enqueued inside the transaction could run before the commit, or for a transaction that later rolls back. A crash between the commit and the enqueue would leave an approved transaction with `PostingStatus = Pending` and no job. A recurring `GlPostingRecoveryJob` (every 10 minutes) re-enqueues those. That is safe because the job is idempotent (4.5). Together this gives **at-least-once delivery with exactly-once effect**, without a full outbox table.
+
+### 4.3 Status transitions
+
+```mermaid
+stateDiagram-v2
+    [*] --> Draft
+    Draft --> Open : no Critical issues, ≥1 Claimant, handler set
+    Open --> UnderInvestigation
+    Open --> PendingPayment : ≥1 approved reserve
+    Open --> Closed : CC-01..04
+    Open --> Withdrawn : reason
+    UnderInvestigation --> Open
+    UnderInvestigation --> PendingPayment : ≥1 approved reserve
+    UnderInvestigation --> Closed : CC-01..04
+    UnderInvestigation --> Withdrawn : reason
+    PendingPayment --> Closed : CC-01..04
+    Closed --> Reopened : Supervisor + reason
+    Reopened --> Open : automatic
+```
+
+- The allowed pairs and their required role live in the **`ClaimStatusTransitions` table**, as the assessment requires ("validate against allowed transitions table"). The table is seeded through `HasData` from one static definition in Domain, so code and data can't drift apart.
+- An invalid pair returns **422 listing the valid next statuses** (BR-ST-01). A failed guard returns **422 listing every blocking condition**, not only the first one (BR-ST-03).
+- **Closing with open reserves (CC-04)** returns a warning, unless the request includes `confirmOpenReserves: true` and a justification note.
+- **Reopen** is a single command: Closed → Reopened → Open. It writes two `STATUS_CHANGED` entries plus `CLAIM_REOPENED`.
+- **Who may transition (agreed 2026-11-22):** a Handler may perform every transition except Closed → Reopened, which needs Supervisor or Manager. Managers inherit Supervisor rights and Supervisors inherit Handler rights. The rule lives in the `RequiredRole` column of the seeded `ClaimStatusTransitions` rows (Handler on all rows, Supervisor on Closed → Reopened), not in code.
+- **Assigning a handler:** if no handler is assigned when the claim moves Draft → Open, the acting user is assigned.
+
+### 4.4 Claim number generation (BR-C-04)
+
+A `ClaimNumberSequences` row per (organisation, year), incremented with:
+
+```sql
+UPDATE ClaimNumberSequences WITH (UPDLOCK, HOLDLOCK)
+SET LastValue = LastValue + 1
+OUTPUT INSERTED.LastValue
+WHERE OrganizationEntityId = @org AND Year = @year;
+```
+
+(When the row is missing, a `MERGE ... WITH (HOLDLOCK)` creates it.) The update runs **inside the claim's transaction**, so a rollback also rolls back the increment, which means **no gaps**. A SQL `SEQUENCE` would be simpler but leaves gaps on rollback and has no per-organisation or per-year scope. The cost is that claim creation is serialised per organisation and year until commit, which is acceptable at FNOL volumes. Soft-deleted claims keep their number, because the counter never goes down.
+
+### 4.5 Reserves, approval and GL posting
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant API
+    participant RC as ReserveComponent
+    participant Q as Hangfire
+    participant J as PostGLReserveChangeJob
+    U->>API: POST /claims/{id}/reserves
+    API->>RC: Submit(amount, type, reason, user)
+    alt |amount| ≤ 10k
+        RC-->>API: AutoApproved, balance updated
+        API->>Q: (after commit) Enqueue(txnId, key)
+    else above threshold
+        RC-->>API: PendingApproval (no job)
+        U->>API: POST .../approve (other user, sufficient role)
+        API->>RC: Approve(approver) checks self-approval, role, $10M cap
+        API->>Q: (after commit) Enqueue(txnId, key)
+    end
+    Q->>J: Execute
+    J->>J: tx: UPDATE ... SET PostingStatus='Posted' WHERE Id=@id AND PostingStatus<>'Posted'
+    alt 1 row updated
+        J->>J: insert GL_POSTING_SIMULATED audit entry, commit
+    else 0 rows
+        J->>J: rollback, no-op (already posted)
+    end
+```
+
+- **Event-sourced balance.** Reserve transactions are inserted, never updated in amount. `ReserveComponent.CurrentAmount` is a cached projection, recalculated as the sum of AutoApproved and Approved transactions whenever one is approved. `PreviousBalance` and `NewBalance` are set at approval time, because other transactions may have been approved since submission.
+- **Change sequence.** `ReserveComponent.NextChangeSequence` is incremented inside the aggregate. Its `RowVer` plus the unique index `(ReserveComponentId, ChangeSequence)` guarantee no duplicates under concurrent submissions.
+- **Idempotent GL job.** The job's first write is a **conditional update**. If two runs race, only one updates the row; the other sees 0 rows and rolls back its audit insert. Checking the status first and writing later would leave a race window between the check and the write, and this avoids it.
+- **Failure handling.** `[AutomaticRetry(Attempts = 5)]` plus a Hangfire `IApplyStateFilter`: when the job enters the Failed state, it sets `PostingStatus = Failed` and writes `GL_POSTING_FAILED`. `POST /reserves/{txnId}/retry-posting` (our addition, backing the UI's retry button) re-enqueues the job with the same key.
+- **Rules enforced in `ReserveComponent`:**
+  - BR-R-01: amount sign
+  - Self-approval rejected with 422 "Self-approval is not permitted."
+  - Role vs. amount
+  - A pending transaction can't be modified, only retracted by its submitter
+  - BR-C-06: no reserves without a linked policy
+  - No reserve changes on Closed or Withdrawn claims _(our assumption)_
+
+### 4.6 SLA monitoring (`SlaMonitoringJob`, cron `*/15 * * * *`)
+
+1. Select claims with Status in (Draft, Open) where `UpdatedAt < now − 48h`.
+2. Leave out claims that already have an `SLA_BREACH_DETECTED` entry in the last 24h (one indexed `NOT EXISTS`).
+3. Write one audit entry per remaining claim through `IAuditLogService`. Make **no change to the Claim row**.
+
+**SLA breach is a derived value, not a stored flag.** Writing a flag would bump `UpdatedAt` and reset the 48-hour clock it measures. Instead, the list and detail queries compute `IsSlaBreached` from status and `UpdatedAt`, so the UI still shows a badge. This also resolves the conflict between the assessment ("flag them") and the spec ("do not change claim status").
+
+### 4.7 Documents
+
+- `IStorageService` has two implementations, `AzureBlobStorageService` and `LocalFileSystemStorageService`, selected by `Storage:Provider` (`AzureBlob` | `LocalFileSystem`).
+- Blob path: `claim-documents/{organizationEntityId}/{claimId}/{documentId}-{sanitisedName}`. The document ID prefix prevents overwrites when two files share a name. The file name is reduced to `Path.GetFileName` and then an allowlist of characters.
+- Validation: 50 MB limit, MIME allowlist (PDF, JPEG, PNG, DOCX, XLSX, TXT, CSV), and a magic-byte check for the binary types.
+- Downloads use a **user-delegation SAS, read-only, 1-hour TTL**, issued through the App Service managed identity, so no account key is stored anywhere. The local provider returns a time-limited signed URL served by a dev-only endpoint.
+
+### 4.8 Authentication and authorisation
+
+- The dev/test token endpoint `POST /api/auth/token` issues a **real signed JWT** for the seeded mock users. The API validates it with the standard `JwtBearer` middleware.
+- Claims carried in the token: `sub`, `name`, `role`, `org`.
+- Policies: `CanApproveReserves` (Supervisor, Manager) and `CanReopenClaims` (Supervisor, Manager).
+- Amount-level authority (supervisor up to $100k) is a **domain** rule, not an endpoint policy, because it depends on the transaction's data.
+
+### 4.9 Error handling
+
+- An `IExceptionHandler` maps exceptions to RFC 9457 `ProblemDetails`, in the exact shape from spec 10.4 (`type`, `title`, `status`, `errors`):
+
+  | Exception | Status |
+  | --- | --- |
+  | `ValidationException`, `BusinessRuleViolationException` | 422 |
+  | `NotFoundException` | 404 |
+  | `ForbiddenAccessException` | 403 |
+  | `DbUpdateConcurrencyException` | 409 |
+  | anything else | 500, without exposing details |
+
+- Every response includes a `traceId`.
+- **Correlation ID:** middleware reads `X-Correlation-ID` or generates one, adds it to the logging scope, and `IAuditLogService` stamps it on every audit entry in that request.
+- Structured logging through `ILogger` with Serilog sinks: console, plus Application Insights in Azure.
+
+### 4.10 Idempotency-Key header _(Phase 3)_
+
+An action filter on POST endpoints stores `(OrganizationEntityId, Key, RequestHash, StatusCode, ResponseBody)` in `IdempotentRequests`.
+- A repeat with the same key and the same body returns the stored response.
+- The same key with a different body returns 422.
+
+---
+
+## 5. API surface
+
+Routes as in spec section 10 and assessment 3.3. **Additions** (needed by spec rules, marked in Swagger):
+
+| Route | Why |
+| --- | --- |
+| `PUT /api/claims/{id}/reserves/{reserveId}` | Assessment's "adjust" endpoint. Creates an `Adjust` transaction (no in-place update). |
+| `POST /api/claims/{id}/reserves/{txnId}/retract` | Spec 10.2 |
+| `POST /api/claims/{id}/reserves/{txnId}/retry-posting` | Retry button for Failed postings (spec 11.3) |
+| `PUT /api/claims/{id}/policy` | BR-C-06 says reserves are blocked "until a policy is linked", so linking must be possible |
+| `POST /api/claims/{id}/validation-issues/{issueId}/acknowledge` | BR-C-02: warnings must be "cleared or acknowledged" before Open |
+| `PUT /api/claims/{id}/reserve-limit-override` | BR-R-05 manager override flag |
+| `PUT /api/claims/{id}/notes` | Editable notes on the Overview tab (spec 11.3) |
+| `GET /api/policies/{id}/coverage` | Assessment 3.3.2 |
+| `POST /api/auth/token` | Mock login (dev/test) |
+
+---
+
+## 6. Frontend architecture _(detail in Phase 4)_
+
+```
+web/claims-ui/src/app/
+├── core/        auth (mock users, role switcher), interceptors (auth, error→snackbar, correlation id), layout shell
+├── shared/      status badge, authority indicator, money pipe, confirm dialog
+├── api/         typed services + DTO models (one service per resource; the only place HttpClient is used)
+└── features/
+    ├── claims-list/   (lazy) dashboard table, filters
+    ├── fnol-intake/   (lazy) 3-step stepper, one FormGroup per step
+    └── claim-detail/  (lazy) header + 5 tabs
+```
+
+- Standalone components, with lazy routes through `loadChildren` per feature.
+- State: a signal-based store service per feature, with no NgRx. The state is mostly per-screen, so NgRx's boilerplate wouldn't pay off.
+- The authority threshold indicator reads the thresholds from `GET /api/reference/reserve-authority`, so the frontend and backend can't disagree on them.
+
+---
+
+## 7. Azure architecture _(Phase 5)_
+
+```mermaid
+flowchart LR
+    U[Browser] --> SWA[Static Web App: Angular]
+    U --> APP[App Service Linux: API + Hangfire server]
+    APP --> SQL[(Azure SQL: app schema + HangFire schema)]
+    APP --> BLOB[(Storage: claim-documents)]
+    APP --> KV[Key Vault]
+    APP -. managed identity .-> BLOB
+    APP -. managed identity .-> KV
+    U -. SAS URL .-> BLOB
+```
+
+- The Hangfire server runs in-process with the API. That's the simplest option, and fine for this load. The dashboard is at `/hangfire`, restricted to managers.
+- **App Service needs "Always On" (B1 or higher)**, or the recurring jobs stop when the app idles. The free F1 tier doesn't support it.
+- An Azure SQL serverless database auto-pauses: disable that, or warm it up before the live review.
+
+---
+
+## 8. Key decisions and tradeoffs
+
+| Decision | Alternative | Why |
+| --- | --- | --- |
+| Two write aggregates (Claim, ReserveComponent) | One big Claim aggregate | Follows the spec's `RowVer` placement; reserve activity doesn't lock the claim. Cost: the $10M rule needs the claim "touch" (2.1). |
+| Repositories for commands, `IQueryable` read context for queries | Repositories everywhere, or Dapper reads | Clear CQRS split; `ProjectTo` gives efficient SQL with little code. |
+| Domain events dispatched inside the transaction, jobs after commit | Full transactional outbox | Atomic audit log; a recovery job plus idempotency covers the post-commit gap at a fraction of the outbox's complexity. |
+| Counter table for claim numbers | SQL `SEQUENCE` | No gaps; scoped per organisation and year. |
+| Conditional update for GL idempotency | Check status, then write | No race window. |
+| SLA breach derived, not stored | Stored flag | Writing a flag would reset the clock it measures. |
+| Exceptions for rule violations | Result<T> pattern | Matches Microsoft's eShop reference app; less ceremony; one central mapping to 422. |
+| Shadow properties for cross-cutting columns | Base-class properties | Keeps the domain clean; demonstrates EF features the assessment checks. |
+| `Money` value object with currency | Bare `decimal` | Prepares for multi-currency (a likely review question). |
+
+---
+
+## 9. Conflicts between the documents and how we resolved them
+
+**Rule (agreed 2026-11-22): where the two documents conflict, the spec wins.** The spec is the more detailed functional document. Each case is listed below so a reviewer can see the choice.
+
+| Topic | Assessment | Spec | Chosen |
+| --- | --- | --- | --- |
+| Reserve component types | Indemnity, Expense, Recovery, Litigation | Indemnity, Expense, ALAE, SubrogationRecoverable | **Spec** (more detailed, defines sign rules) |
+| SLA job effect | "flags them with SlaBreached status" | "Do not change claim status" | Audit entry + **derived** `IsSlaBreached` (4.6) |
+| Adjusting reserves | `PUT .../reserves/{id}` adjusts amount | Insert-only transactions | PUT creates an **Adjust transaction** |
+| BR-C-06 meaning | Draft can't go directly to Closed | No policy → warning, reserves blocked | Both are enforced (the state machine already covers the first) |
+| Claim with Critical issues | Create fails on invalid data | "Critical: claim stays in Draft" | Field-level rules (future loss date, short description, bad code) → **422, nothing saved**. State-level rules (no claimant) → saved as a Critical **issue** that blocks Open. |
+| Tenant column name | `OrganizationEntityId` | `OrganisationId` | **Assessment:** `OrganizationEntityId` (author's choice: matches the FRS convention named in the assessment; the only exception to the rule) |
+
+---
+
+## 10. Open questions
+
+_Resolved:_ the spec wins conflicts (section 9). The one exception is the tenant column, named `OrganizationEntityId` by the author's choice.
+
+1. **Reserve decreases (Adjust with a negative amount): approved 2026-11-22. ⚠ Must be tested, see [section 11](#11-checks-to-verify-with-tests).** BR-R-01 says amount > 0, but an Adjust has to be able to lower a reserve. Decision: Add must be > 0; Adjust may be negative as long as the balance stays ≥ 0 (except SubrogationRecoverable); authority is checked on the absolute amount.
+2. **$10M total (BR-R-05): approved 2026-11-22.** Decision: gross total of positive components; SubrogationRecoverable doesn't reduce it.
+3. **Who may perform status transitions: approved 2026-11-22.** The spec's role table says supervisors "manage claim status transitions", but the transition table has handlers doing most of them. Decision: handlers can do every transition except Reopen (Supervisor+). Stored in the `ClaimStatusTransitions.RequiredRole` seed data and documented in 4.3.
+4. **Initial reserve with an unknown policy at FNOL: approved 2026-11-22. ⚠ Must be checked, see [section 11](#11-checks-to-verify-with-tests).** Decision, following spec 11.2: the **Create Claim** button stays disabled until steps 1 and 2 are valid. When "Unknown Policy" is on, the Initial Reserve section on step 3 is **disabled** (not removed), with a short note: "Link a policy to add a reserve." The API also rejects an initial reserve without a policy with 422 (BR-C-06), so the rule holds even if the UI is bypassed.
+
+---
+
+## 11. Checks to verify with tests
+
+Decisions that rest on our reading of an ambiguous rule. Each one must be covered by automated tests (Phase 3), and confirmed again in the Phase 5 review.
+
+### 11.1 Reserve decreases (section 10, item 1)
+
+| # | Scenario | Expected |
+| --- | --- | --- |
+| 1 | Add with amount ≤ 0 on Indemnity, Expense or ALAE | 422 "Reserve amount must be greater than zero." |
+| 2 | Adjust −5,000 on an Indemnity balance of 20,000 | Accepted; new balance 15,000 after approval |
+| 3 | Adjust −25,000 on an Indemnity balance of 20,000 | 422, because the balance would go below zero |
+| 4 | Adjust on SubrogationRecoverable taking the balance below zero | Accepted (allowed to be negative) |
+| 5 | Adjust −8,000 (absolute value ≤ $10k) | Auto-approved, GL job enqueued |
+| 6 | Adjust −50,000 | PendingApproval, supervisor required |
+| 7 | Adjust −150,000 | PendingApproval, manager required; a supervisor approval returns 422 |
+| 8 | Two decreases pending at once whose sum would go below zero | The second approval returns 422, because the balance is rechecked at approval time |
+
+### 11.2 FNOL step 3 with an unknown policy (section 10, item 4)
+
+| # | Scenario | Expected |
+| --- | --- | --- |
+| 1 | Step 1 or step 2 invalid | Create Claim button disabled |
+| 2 | Steps 1 and 2 valid | Create Claim button enabled |
+| 3 | "Unknown Policy" on | Initial Reserve section visible but disabled, with the note "Link a policy to add a reserve." |
+| 4 | Policy selected after toggling Unknown Policy off | Initial Reserve section enabled again |
+| 5 | `POST /api/claims` with an initial reserve and no policy (UI bypassed) | 422, nothing saved |
+| 6 | Review the note's wording and placement in the real UI (Phase 4) | Agreed with the author |
+
