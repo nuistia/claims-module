@@ -49,6 +49,7 @@ Source documents (read them before you design anything):
 Follow Microsoft's guidance by default. Where the assessment or spec says something different, **the task documents win**. Note each such case in `ARCHITECTURE.md`.
 
 - C#: the [.NET coding conventions](https://learn.microsoft.com/dotnet/csharp/fundamentals/coding-style/coding-conventions) and [naming guidelines](https://learn.microsoft.com/dotnet/standard/design-guidelines/naming-guidelines). Enforce them with `.editorconfig` and analyzers (`EnableNETAnalyzers`, `TreatWarningsAsErrors` in CI).
+- Private fields are `_camelCase`; constants and `static readonly` fields are PascalCase (enforced by `.editorconfig`). Enums sit in an `Enums` subfolder of their feature, with a matching namespace.
 - Architecture: the [.NET architecture guides](https://learn.microsoft.com/dotnet/architecture/) (Clean Architecture, DDD and CQRS in microservices), and [ASP.NET Core best practices](https://learn.microsoft.com/aspnet/core/fundamentals/best-practices).
 - EF Core: Microsoft's EF Core documentation (Fluent API configuration, migrations, global query filters, concurrency tokens).
 - Angular and TypeScript: Microsoft has no Angular guide, so use the official [Angular style guide](https://angular.dev/style-guide).
@@ -64,7 +65,7 @@ Clean Architecture, using exactly these projects:
 
 | Project | Contains |
 | --- | --- |
-| `ClaimsModule.Domain` | Entities, value objects, domain events, enums, state machine. No dependencies. |
+| `ClaimsModule.Domain` | Entities, value objects, domain events, enums, state machine, `Result`/`Error` types. No dependencies except `MediatR.Contracts` (for `INotification`). |
 | `ClaimsModule.Application` | Commands and queries, handlers, validators, DTOs, interfaces, AutoMapper profiles, pipeline behaviours |
 | `ClaimsModule.Infrastructure` | Storage services (Azure Blob / local), Hangfire job classes, clock, current-user service |
 | `ClaimsModule.Persistence` | `DbContext`, `IEntityTypeConfiguration<T>` classes, migrations, repositories, Unit of Work, seed data |
@@ -77,7 +78,7 @@ Rules:
 - AutoMapper profiles live in Application only.
 - Audit entries go only through `IAuditLogService`, never through direct `DbContext` writes from handlers. The audit log is append-only: no updates or deletes. Every entry carries the request's CorrelationId.
 - File storage goes through `IStorageService` (`AzureBlobStorageService`, `LocalFileSystemStorageService`), selected by `StorageProvider` in appsettings. Download links are 1-hour SAS URLs; file bytes are never proxied through the API.
-- Validation errors return HTTP 422 with the structured body from spec section 10.4.
+- Expected failures use the **Result pattern** (`Result`, `Result<T>`, `Error` with an `ErrorType`), not exceptions. Exceptions are only for guard clauses and infrastructure failures. Validation and business-rule errors return HTTP 422 with the structured body from spec section 10.4.
 
 ## Data conventions (spec section 15)
 
@@ -90,7 +91,7 @@ Rules:
 ## Key business rules (full list in the spec, sections 4, 6 and 7)
 
 - Claim numbers are `CLM-{YYYY}-{0000000}`, generated atomically in the database and unique per organisation. Numbers are never reused.
-- Validation issues are **Critical** (block the move from Draft to Open) or **Warning** (non-blocking).
+- Validation issues are **Critical** (block the move from Draft to Open until resolved or waived with a reason) or **Warning** (non-blocking; acknowledged).
 - Status changes follow the state machine in spec 4.2 exactly; an invalid transition returns 422 listing the valid next statuses. Closing checks conditions CC-01 to CC-04. Reopening needs a supervisor and a reason, then goes straight to Open. Handlers may perform every other transition (stored in `ClaimStatusTransitions.RequiredRole`).
 - Reserves are **event-sourced**: insert `ReserveHistory` rows, never update amounts. The balance is the sum of approved transactions.
 - Authority tiers apply per transaction: ≤ $10k is auto-approved, ≤ $100k needs a supervisor or manager, > $100k needs a manager. Self-approval is not allowed. A claim total above $10M needs a manager override flag. A pending reserve can't be edited, only retracted (Cancelled).
@@ -115,4 +116,7 @@ Rules:
 
 ## Commands
 
-_Fill in during Phase 2 (build, test, migrations, docker compose, ng serve)._
+- Build: `dotnet build ClaimsModule.sln` (must give 0 warnings; CI treats warnings as errors)
+- Domain tests: `dotnet test tests/ClaimsModule.Domain.Tests` (the other test projects are empty placeholders without the test SDK yet, so `dotnet test ClaimsModule.sln` fails on them)
+
+_Still to add: migrations, docker compose, ng serve._

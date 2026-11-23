@@ -38,6 +38,17 @@ _TBD. Planned steps:_
 5. Run the frontend: `cd web/claims-ui && npm install && ng serve`.
 6. Sign in with one of the test users (see [Application walkthrough](#6-application-walkthrough)).
 
+### Build and run the tests
+
+The domain layer and its unit tests already work:
+
+```bash
+dotnet build ClaimsModule.sln
+dotnet test tests/ClaimsModule.Domain.Tests
+```
+
+Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Application.Tests` and `ClaimsModule.IntegrationTests` are placeholders that get their tests with the application and API layers.
+
 ## 3. Configuration (appsettings / environment variables)
 
 _TBD. Planned keys, with example values:_

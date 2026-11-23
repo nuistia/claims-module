@@ -1,6 +1,6 @@
 # ClaimsModule Architecture
 
-> **Status: Phase 1 draft (design only, no code yet).** Sections marked _(Phase N)_ are filled in when that phase is built. Open questions are in [section 10](#10-open-questions).
+> **Status: Phase 1 design approved; the Domain layer is implemented and unit-tested.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
 
 ClaimsModule is a standalone vertical slice of an insurance Claims Management system. It covers First Notice of Loss (FNOL) intake, the claim lifecycle, reserve management with authority-based approval, simulated general-ledger (GL) posting, document storage and an immutable audit log.
 
@@ -21,13 +21,13 @@ Guidelines: Microsoft .NET guidance by default. Where the task documents differ,
 ```
 ClaimsModule.sln
 ├── src/
-│   ├── ClaimsModule.Domain/            # Entities, value objects, enums, domain events, domain services. No package references except MediatR.Contracts.
+│   ├── ClaimsModule.Domain/            # Entities, value objects, enums, domain events, Result/Error types. No package references except MediatR.Contracts.
 │   ├── ClaimsModule.Application/       # Commands, queries, handlers, validators, DTOs, AutoMapper profiles, pipeline behaviours, interfaces
 │   ├── ClaimsModule.Persistence/       # DbContext, entity configurations, interceptors, migrations, seed data, repositories, Unit of Work
 │   ├── ClaimsModule.Infrastructure/    # Storage services, Hangfire jobs, current user, clock, job scheduler
 │   └── ClaimsModule.API/               # Controllers, exception handler, auth, Swagger, DI composition root
 ├── tests/
-│   ├── ClaimsModule.Domain.Tests/      # xUnit: aggregates, state machine, authority policy
+│   ├── ClaimsModule.Domain.Tests/      # xUnit: aggregates, value objects, transition table, boundary values
 │   ├── ClaimsModule.Application.Tests/ # xUnit: validators, handlers (repository fakes)
 │   └── ClaimsModule.IntegrationTests/  # WebApplicationFactory + Testcontainers SQL Server
 └── web/claims-ui/                      # Angular app
@@ -121,24 +121,26 @@ classDiagram
 | **ClaimAuditLogEntry** | — | Append-only, written only through `IAuditLogService`. |
 | **Policy, CauseOfLossCode, ClaimStatusTransition, AppUser** | — | Seeded reference data, read-only in this module. |
 
-**One rule spans aggregates.** BR-R-05 caps the total approved reserves on a claim at $10M, and that total spans all ReserveComponents. Two approvals on different components could each pass the check at the same moment. To prevent that, every approval also **touches the Claim** by raising its `ReserveVersion`, which changes its `RowVer`. Concurrent approvals on the same claim then conflict, and one of them gets a 409. This is cheaper than locking and easy to explain.
+**One rule spans aggregates.** BR-R-05 caps the total approved reserves on a claim at $10M, and that total spans all ReserveComponents. Two approvals on different components could each pass the check at the same moment. To prevent that, every reserve change (submit, approve, reject, retract) also **touches the Claim** through `Claim.RecordReserveChange()`, which raises its `ReserveVersion` and so changes its `RowVer`. Concurrent reserve changes on the same claim then conflict, and one of them gets a 409. The same touch stops a claim from being closed while a reserve is being submitted (CC-01; decisions.md T1). This is cheaper than locking and easy to explain.
+
+**Identity.** The domain assigns ids at creation with `SequentialGuid` (sequential, index-friendly GUIDs), so audit entries and domain events can reference an entity before it is inserted. The columns keep their `NEWSEQUENTIALID()` default for rows inserted by SQL (decisions.md D1).
 
 ### 2.2 Entities
 
 `Claim`, `LossEvent`, `ClaimParty`, `ClaimRiskObject`, `ClaimValidationIssue`, `ReserveComponent`, `ReserveTransaction`, `ClaimDocument`, `ClaimAuditLogEntry`, `Policy`, `CauseOfLossCode`, `ClaimStatusTransition`, `AppUser`.
 
-- Entities expose behaviour, not setters, for example `claim.TransitionTo(...)`, `claim.AddParty(...)` and `component.Submit(...)`. Collections are exposed as `IReadOnlyCollection<T>`.
+- Entities expose behaviour, not setters, for example `claim.AddParty(...)` and `claim.WaiveValidationIssue(...)` (and, in Phase 3, `claim.TransitionTo(...)` and `component.Submit(...)`). Collections are exposed as `IReadOnlyCollection<T>`. Expected failures come back as a `Result` (see 4.9).
 - **Added beyond the spec's entity list:**
-  - `ClaimValidationIssue`: closure condition CC-02 and rule BR-C-02 need validation issues stored, with a status (Open / Acknowledged / Resolved).
-  - `ClaimNumberSequence`: the atomic counter (see 4.4).
+  - `ClaimValidationIssue`: closure condition CC-02 and rule BR-C-02 need validation issues stored, with a status (Open / Acknowledged / Resolved / Waived).
   - `AppUser`: seeded mock users for names, roles and test logins.
+- The atomic claim-number counter (`ClaimNumberSequence`, see 4.4) is a Persistence concern, not a domain entity; the domain only has the `ClaimNumber` value object (decisions.md D5).
 - **Naming:** the table `ReserveHistory` maps to the entity `ReserveTransaction`. The spec itself calls these "reserve transactions", and a singular entity named "History" reads badly.
 
 ### 2.3 Value objects
 
 | Value object | Purpose |
 | --- | --- |
-| `Money` (Amount `decimal(19,4)`, Currency `char(3)`) | All monetary values. Currency is always `USD` for now, so multi-currency becomes a data change, not a schema change. Mapped as an EF Core complex property. |
+| `Money` (Amount `decimal(19,4)`, Currency `char(3)`) | All monetary values. Currency is always `USD` for now, so multi-currency becomes a data change, not a schema change. Used in domain methods; stored as decimal amount columns plus one currency column per row (decisions.md D3). |
 | `ClaimNumber` | Formats and parses `CLM-{YYYY}-{0000000}`. |
 | `ContactInfo` (Email, Phone) | Party contact details. |
 | `PostingIdempotencyKey` | Builds `Reserve:{ReserveComponentId}:Change:{ChangeSequence}`. |
@@ -153,8 +155,9 @@ Audit event types are string constants (`AuditEventTypes.ClaimCreated = "CLAIM_C
 
 ### 2.5 Domain services and policies
 
-- **`ReserveAuthorityPolicy`**: maps a transaction amount to the required authority (None, Supervisor or Manager) and checks whether a user's role covers it. Thresholds come from `ReserveAuthorityOptions` ($10,000 and $100,000 by default) and are passed in as plain values, so Domain stays free of configuration code.
-- **`ClaimStatusTransitionRules`**: the guard conditions per transition (closure conditions CC-01 to CC-04, at least one claimant, at least one approved reserve). Which status pairs are allowed, and which role each needs, is read from the `ClaimStatusTransitions` table (see 4.3).
+- **`ReserveAuthorityPolicy`** _(Phase 3)_: maps a transaction amount to the required authority (None, Supervisor or Manager) and checks whether a user's role covers it. Thresholds come from `ReserveAuthorityOptions` ($10,000 and $100,000 by default) and are passed in as plain values, so Domain stays free of configuration code.
+- **`ClaimStatusTransitionRules`**: the allowed status pairs from spec 4.2 and the role each needs, as one list in Domain. It is the single source for the seeded `ClaimStatusTransitions` table (see 4.3), so code and data can't drift apart.
+- **Transition guards** _(Phase 3)_: the conditions per transition (closure conditions CC-01 to CC-04, at least one claimant, at least one approved reserve) are checked by `Claim.TransitionTo`.
 
 ### 2.6 Domain events
 
@@ -164,9 +167,10 @@ Aggregates raise events into an internal list. The Unit of Work dispatches them 
 | --- | --- | --- |
 | `ClaimCreated` | `Claim.Create` | Audit `CLAIM_CREATED` |
 | `ValidationIssueRaised` | `Claim` | Audit `VALIDATION_ISSUE_ADDED` |
-| `ClaimStatusChanged` | `Claim.TransitionTo` | Audit `STATUS_CHANGED` (+ `CLAIM_CLOSED` / `CLAIM_REOPENED`) |
+| `ValidationIssueWaived` | `Claim.WaiveValidationIssue` | Audit (an event type we added; carries the reason) |
+| `ClaimStatusChanged` _(Phase 3)_ | `Claim.TransitionTo` | Audit `STATUS_CHANGED` (+ `CLAIM_CLOSED` / `CLAIM_REOPENED`) |
 | `PartyAdded` / `PartyRemoved` | `Claim` | Audit |
-| `ReserveTransactionSubmitted` | `ReserveComponent.Submit` | Audit `RESERVE_CREATED` |
+| `ReserveTransactionSubmitted` _(Phase 3, as are the reserve events below)_ | `ReserveComponent.Submit` | Audit `RESERVE_CREATED` |
 | `ReserveTransactionAutoApproved` | `ReserveComponent.Submit` | Audit `RESERVE_AUTO_APPROVED`; **after commit:** enqueue GL posting |
 | `ReserveTransactionApproved` | `ReserveComponent.Approve` | Audit `RESERVE_APPROVED`; **after commit:** enqueue GL posting |
 | `ReserveTransactionRejected` / `Retracted` | `ReserveComponent` | Audit |
@@ -228,7 +232,7 @@ sequenceDiagram
     C->>M: Send(CreateClaimCommand)
     M->>L: log + correlation id
     L->>V: run FluentValidation validators
-    V-->>C: 422 if invalid (ValidationException)
+    V-->>C: 422 if invalid (failed Result, Validation errors)
     V->>H: Handle
     H->>A: Claim.Create(...) raises ClaimCreated
     H->>U: SaveChangesAsync()
@@ -239,7 +243,7 @@ sequenceDiagram
 
 - **Commands** load aggregates through repositories, call domain methods, and save through `IUnitOfWork`. They return a small result DTO.
 - **Queries** never touch repositories or the Unit of Work. They read through `IReadDbContext` (`AsNoTracking` `IQueryable<T>`) and use AutoMapper `ProjectTo<TDto>` to produce SQL-side projections. This is the "read side" of CQRS without the cost of a separate read store.
-- **Validation has two layers.** FluentValidation checks input shape and reference data on the command; for example BR-C-05 uses an async validator that checks the cause of loss code exists and is active. Aggregates enforce state rules and throw `BusinessRuleViolationException`.
+- **Validation has two layers.** FluentValidation checks input shape and reference data on the command; for example BR-C-05 uses an async validator that checks the cause of loss code exists and is active. Aggregates enforce state rules and return a failed `Result` with an `Error` (for example `ClaimErrors.PartyNotActive`); exceptions are kept for guard clauses (a programming error) and infrastructure failures.
 
 ### 4.2 Unit of Work and domain event dispatch
 
@@ -257,7 +261,7 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> Draft
-    Draft --> Open : no Critical issues, ≥1 Claimant, handler set
+    Draft --> Open : no open Critical issues (resolved or waived), ≥1 Claimant, handler set
     Open --> UnderInvestigation
     Open --> PendingPayment : ≥1 approved reserve
     Open --> Closed : CC-01..04
@@ -356,13 +360,19 @@ sequenceDiagram
 
 ### 4.9 Error handling
 
-- An `IExceptionHandler` maps exceptions to RFC 9457 `ProblemDetails`, in the exact shape from spec 10.4 (`type`, `title`, `status`, `errors`):
+- **Expected failures are values, not exceptions.** Domain methods, validators and handlers return `Result` / `Result<T>`; a failure carries one or more `Error`s, each with a stable `Code` (for example `Claim.ValidationIssue.NotOpen`), a `Description` and an `ErrorType`. Several errors can be returned at once (BR-ST-03). The API maps a failed result to RFC 9457 `ProblemDetails`, in the exact shape from spec 10.4 (`type`, `title`, `status`, `errors`):
+
+  | `ErrorType` | Status |
+  | --- | --- |
+  | `Validation`, `BusinessRule` | 422 |
+  | `NotFound` | 404 |
+  | `Forbidden` | 403 |
+  | `Conflict` | 409 |
+
+- **Exceptions** are left for guard clauses (a programming error, such as a null argument) and infrastructure failures. An `IExceptionHandler` maps them:
 
   | Exception | Status |
   | --- | --- |
-  | `ValidationException`, `BusinessRuleViolationException` | 422 |
-  | `NotFoundException` | 404 |
-  | `ForbiddenAccessException` | 403 |
   | `DbUpdateConcurrencyException` | 409 |
   | anything else | 500, without exposing details |
 
@@ -388,7 +398,8 @@ Routes as in spec section 10 and assessment 3.3. **Additions** (needed by spec r
 | `POST /api/claims/{id}/reserves/{txnId}/retract` | Spec 10.2 |
 | `POST /api/claims/{id}/reserves/{txnId}/retry-posting` | Retry button for Failed postings (spec 11.3) |
 | `PUT /api/claims/{id}/policy` | BR-C-06 says reserves are blocked "until a policy is linked", so linking must be possible |
-| `POST /api/claims/{id}/validation-issues/{issueId}/acknowledge` | BR-C-02: warnings must be "cleared or acknowledged" before Open |
+| `POST /api/claims/{id}/validation-issues/{issueId}/acknowledge` | Clears an open Warning (BR-C-02). Handler and above (decisions.md D8). |
+| `POST /api/claims/{id}/validation-issues/{issueId}/waive` | Overrides an open Critical issue; a reason is required (spec 4.2 "or all waived"). Handler and above (decisions.md D8). |
 | `PUT /api/claims/{id}/reserve-limit-override` | BR-R-05 manager override flag |
 | `PUT /api/claims/{id}/notes` | Editable notes on the Overview tab (spec 11.3) |
 | `GET /api/policies/{id}/coverage` | Assessment 3.3.2 |
@@ -445,7 +456,7 @@ flowchart LR
 | Counter table for claim numbers | SQL `SEQUENCE` | No gaps; scoped per organisation and year. |
 | Conditional update for GL idempotency | Check status, then write | No race window. |
 | SLA breach derived, not stored | Stored flag | Writing a flag would reset the clock it measures. |
-| Exceptions for rule violations | Result<T> pattern | Matches Microsoft's eShop reference app; less ceremony; one central mapping to 422. |
+| Result pattern for rule violations (`Result`, `Result<T>`, `Error` with `ErrorType`) | Exceptions mapped to 422 | Failures show in method signatures and can't be silently ignored; several errors can be returned at once (BR-ST-03); no exceptions as control flow. Cost: every caller checks `IsFailure` (decisions.md A7). |
 | Shadow properties for cross-cutting columns | Base-class properties | Keeps the domain clean; demonstrates EF features the assessment checks. |
 | `Money` value object with currency | Bare `decimal` | Prepares for multi-currency (a likely review question). |
 
@@ -461,7 +472,7 @@ flowchart LR
 | SLA job effect | "flags them with SlaBreached status" | "Do not change claim status" | Audit entry + **derived** `IsSlaBreached` (4.6) |
 | Adjusting reserves | `PUT .../reserves/{id}` adjusts amount | Insert-only transactions | PUT creates an **Adjust transaction** |
 | BR-C-06 meaning | Draft can't go directly to Closed | No policy → warning, reserves blocked | Both are enforced (the state machine already covers the first) |
-| Claim with Critical issues | Create fails on invalid data | "Critical: claim stays in Draft" | Field-level rules (future loss date, short description, bad code) → **422, nothing saved**. State-level rules (no claimant) → saved as a Critical **issue** that blocks Open. |
+| Claim with Critical issues | Create fails on invalid data | "Critical: claim stays in Draft" | Field-level rules (future loss date, short description, bad code) → **422, nothing saved**. State-level rules (no claimant) → saved as a Critical **issue** that blocks Open until it is resolved or waived. |
 | Tenant column name | `OrganizationEntityId` | `OrganisationId` | **Assessment:** `OrganizationEntityId` (author's choice: matches the FRS convention named in the assessment; the only exception to the rule) |
 
 ---
