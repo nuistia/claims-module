@@ -1,0 +1,56 @@
+# Editor settings and .NET naming rules for Visual Studio, Rider and `dotnet build`.
+# Directory.Build.props sets EnforceCodeStyleInBuild, so naming violations (IDE1006) also show in the
+# build, and fail it in CI, where warnings are errors.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = crlf
+insert_final_newline = true
+indent_style = space
+
+[*.{csproj,props,targets,json,xml}]
+indent_size = 2
+
+[*.cs]
+indent_size = 4
+
+# Report naming violations in the build, not only in the editor.
+dotnet_diagnostic.IDE1006.severity = warning
+
+# ---------------------------------------------------------------------------
+# Naming rules, most specific first. A rule with more required modifiers wins.
+# ---------------------------------------------------------------------------
+
+# Constants are PascalCase (decisions.md P6).
+dotnet_naming_rule.constants_should_be_pascal_case.symbols = constants
+dotnet_naming_rule.constants_should_be_pascal_case.style = pascal_case
+dotnet_naming_rule.constants_should_be_pascal_case.severity = warning
+
+# Private and internal static readonly fields are PascalCase (decisions.md P6).
+dotnet_naming_rule.static_readonly_fields_should_be_pascal_case.symbols = static_readonly_fields
+dotnet_naming_rule.static_readonly_fields_should_be_pascal_case.style = pascal_case
+dotnet_naming_rule.static_readonly_fields_should_be_pascal_case.severity = warning
+
+# Private instance fields and private static mutable fields are _camelCase (decisions.md P6).
+dotnet_naming_rule.private_fields_should_be_underscore_camel_case.symbols = private_fields
+dotnet_naming_rule.private_fields_should_be_underscore_camel_case.style = underscore_camel_case
+dotnet_naming_rule.private_fields_should_be_underscore_camel_case.severity = warning
+
+# Symbols
+dotnet_naming_symbols.constants.applicable_kinds = field
+dotnet_naming_symbols.constants.applicable_accessibilities = *
+dotnet_naming_symbols.constants.required_modifiers = const
+
+dotnet_naming_symbols.static_readonly_fields.applicable_kinds = field
+dotnet_naming_symbols.static_readonly_fields.applicable_accessibilities = private, internal, private_protected
+dotnet_naming_symbols.static_readonly_fields.required_modifiers = static, readonly
+
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private, private_protected
+
+# Styles
+dotnet_naming_style.pascal_case.capitalization = pascal_case
+
+dotnet_naming_style.underscore_camel_case.capitalization = camel_case
+dotnet_naming_style.underscore_camel_case.required_prefix = _
