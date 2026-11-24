@@ -20,42 +20,48 @@ A vertical slice of an insurance Claims Management system, built as a technical 
 | Tool | Version | Used for |
 | --- | --- | --- |
 | [.NET SDK](https://dotnet.microsoft.com/download/dotnet/9.0) | 9.0.100 or later 9.0.x (pinned in `global.json`) | Backend |
-| EF Core CLI | 9.x (`dotnet tool install --global dotnet-ef`) | Database migrations |
+| EF Core CLI | 9.0.9, pinned as a local tool (`dotnet tool restore`) | Database migrations |
 | [Node.js](https://nodejs.org) | 22 LTS | Frontend build |
 | Angular CLI | _TBD_ | Frontend dev server |
-| [Docker Desktop](https://www.docker.com/products/docker-desktop/) | latest | Local SQL Server and Azurite (Azure Storage emulator) |
+| [Docker Desktop](https://www.docker.com/products/docker-desktop/) | latest | Local SQL Server 2022 (`docker-compose.yml`) |
 | [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) | latest | Deployment only |
 | IDE | — | Visual Studio 2022 (17.12+) or JetBrains Rider 2024.3+; VS Code for the Angular app |
 
 ## 2. Local development setup
 
-_TBD. Planned steps:_
-
 1. Clone the repository and open `ClaimsModule.sln` (in the repository root).
-2. Start SQL Server and Azurite: `docker compose up -d`.
-3. Apply migrations and seed data (see [Database migrations](#4-database-migrations-and-seed-data)).
-4. Run the API: `dotnet run --project src/ClaimsModule.API`. Swagger opens at `/swagger`.
-5. Run the frontend: `cd web/claims-ui && npm install && ng serve`.
-6. Sign in with one of the test users (see [Application walkthrough](#6-application-walkthrough)).
+2. Copy `.env.example` to `.env` and set a strong `MSSQL_SA_PASSWORD` (at least 8 characters with upper case, lower case, digits and symbols; avoid `;`, `'`, `"` and `=`). `.env` is git-ignored.
+3. Start SQL Server 2022 in Docker: `docker compose up -d`. Wait until `docker ps` shows `claims-sqlserver` as `healthy`.
+4. Store the connection string in the API's user secrets, with the same password as in `.env`:
+
+   ```bash
+   dotnet user-secrets set "ConnectionStrings:ClaimsDb" "Server=localhost,1433;Database=ClaimsModule;User Id=sa;Password=<your password>;TrustServerCertificate=True;Encrypt=True" --project src/ClaimsModule.API
+   ```
+
+5. Apply migrations and seed data (see [Database migrations](#4-database-migrations-and-seed-data)).
+6. _TBD:_ run the API: `dotnet run --project src/ClaimsModule.API`. Swagger opens at `/swagger`.
+7. _TBD:_ run the frontend: `cd web/claims-ui && npm install && ng serve`.
+8. _TBD:_ sign in with one of the test users (see [Application walkthrough](#6-application-walkthrough)).
 
 ### Build and run the tests
 
-The domain layer and its unit tests already work:
+The domain and persistence layers and their tests already work, with no database needed:
 
 ```bash
 dotnet build ClaimsModule.sln
 dotnet test tests/ClaimsModule.Domain.Tests
+dotnet test tests/ClaimsModule.Persistence.Tests
 ```
 
-Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Application.Tests` and `ClaimsModule.IntegrationTests` are placeholders that get their tests with the application and API layers.
+Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` and `ClaimsModule.IntegrationTests` are placeholders that get their tests with the application and API layers. Until then, run the two test projects above rather than `dotnet test ClaimsModule.sln`, which fails on the empty placeholders.
 
 ## 3. Configuration (appsettings / environment variables)
 
-_TBD. Planned keys, with example values:_
+Keys, with example values. `ConnectionStrings:ClaimsDb` is already used (by the migrations); the others are _TBD_ and arrive with the API.
 
 | Key | Example | Purpose |
 | --- | --- | --- |
-| `ConnectionStrings:ClaimsDb` | `Server=localhost,1433;Database=ClaimsModule;User Id=sa;Password=<local-only>;TrustServerCertificate=True` | Application and Hangfire database |
+| `ConnectionStrings:ClaimsDb` | `Server=localhost,1433;Database=ClaimsModule;User Id=sa;Password=<local-only>;TrustServerCertificate=True;Encrypt=True` | Application and Hangfire database |
 | `Storage:Provider` | `LocalFileSystem` or `AzureBlob` | Document storage provider |
 | `Storage:AzureBlob:ServiceUri` | `https://<account>.blob.core.windows.net` | Blob endpoint (managed identity in Azure) |
 | `Storage:LocalFileSystem:RootPath` | `uploads` | Local fallback folder |
@@ -67,13 +73,16 @@ Secrets are never committed. Locally they go in [user secrets](https://learn.mic
 
 ## 4. Database migrations and seed data
 
-_TBD. Planned:_
-
 ```bash
+dotnet tool restore
 dotnet ef database update --project src/ClaimsModule.Persistence --startup-project src/ClaimsModule.API
 ```
 
-Migrations create the full schema and seed the reference data (cause of loss codes, simulated policies, status transitions, test users) through EF Core `HasData`. No manual database setup is needed beyond this command.
+Run `dotnet ef` from the repository root and always pass both `--project src/ClaimsModule.Persistence` (`-p`, where the DbContext and migrations live) and `--startup-project src/ClaimsModule.API` (`-s`); without them it fails with "No project was found" or "No DbContext was found". In Rider's EF Core window, set Migrations project = `ClaimsModule.Persistence` and Startup project = `ClaimsModule.API`.
+
+`dotnet ef` reads `ConnectionStrings:ClaimsDb` from the API's user secrets (step 4 above) or from the `ConnectionStrings__ClaimsDb` environment variable, which wins when both are set (CI and Azure use the variable). If neither is set, the command stops with a message saying how to set it.
+
+Migrations create the full schema and seed the reference data through EF Core `HasData`: the 10 cause of loss codes, the 5 simulated policies, the 12 status transitions and 3 test users (handler, supervisor, manager), all in one seeded organisation. They also add CHECK constraints, a trigger that keeps the audit log append-only, and turn on `READ_COMMITTED_SNAPSHOT`. No manual database setup is needed beyond this command.
 
 ## 5. Azure deployment
 
@@ -98,4 +107,4 @@ _TBD._ Planned features:
 - **Claim detail:** Overview, Parties, Reserves (approve, reject, retract), Documents (upload, SAS download), and Audit Log tabs; status transitions with confirmation.
 - **Background jobs:** GL posting simulation (idempotent) and SLA monitoring every 15 minutes.
 
-Test users (handler, supervisor, manager): _TBD._
+Test users: the database already seeds one user per role (`handler`, `supervisor`, `manager`); signing in with them is _TBD_.

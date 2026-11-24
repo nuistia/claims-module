@@ -1,5 +1,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <!-- The API's id: the design-time factory reads the same ClaimsDb secret as the running API. -->
+    <UserSecretsId>79ceba7c-8964-41af-bf79-e9eb7dbca9e1</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="9.0.9" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="9.0.9" />
+    <!-- Design-time factory only: environment variables and user secrets for `dotnet ef`. -->
+    <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="9.0.9" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="9.0.9" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lets the model tests reach internal seed data and configuration helpers. -->
+    <InternalsVisibleTo Include="ClaimsModule.Persistence.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\ClaimsModule.Application\ClaimsModule.Application.csproj" />
   </ItemGroup>
