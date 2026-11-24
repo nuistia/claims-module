@@ -36,6 +36,14 @@ Source documents (read them before you design anything):
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org): `<type>(<optional scope>): <summary>`, imperative mood, at most 72 characters. Example: `feat(reserves): add approval authority policy`. The commit type `feat` matches branch type `feature/`.
 - Squash a branch's commits into **one commit before opening the pull request**. Its message describes the total work done, not each step: a Conventional Commits summary line, then a short body listing what changed. `main` keeps a clean, linear history with one commit per pull request.
 
+### Before opening a pull request
+
+1. `dotnet build ClaimsModule.sln` gives 0 warnings and 0 errors.
+2. Every test project with tests passes (today: `ClaimsModule.Domain.Tests`, `ClaimsModule.Persistence.Tests`).
+3. Docs audit: read `README.md`, `ARCHITECTURE.md`, `CLAUDE.md`, `docs/decisions.md` and `docs/ai-corrections.md` end to end against the code and fix anything stale, wrong or missing (project tree, commands, versions, names, counts, status lines, decision references). `README.md` stays free of internal references (phase numbers, rule or decision ids).
+4. Squash the branch into one commit (Conventional Commits summary, short body).
+5. Write a concise PR description: summary, testing, notes.
+
 ### Workflow phases (assessment section 5.2)
 
 1. **Architecture and design:** the project structure and domain model (aggregate roots, value objects, domain events), checked against the spec. Output: a draft `ARCHITECTURE.md`.
@@ -83,7 +91,7 @@ Rules:
 ## Data conventions (spec section 15)
 
 - Primary keys: `UNIQUEIDENTIFIER` with a `NEWSEQUENTIALID()` default. Money: `DECIMAL(19,4)` (`HasPrecision(19,4)`). Timestamps: `DATETIMEOFFSET(7)`, stored in UTC.
-- Every table has: soft delete (`IsDeleted`, `DeletedAt`), audit columns (`CreatedAt`, `UpdatedAt`, `UserCreated`, `UserModified`) and a tenant column.
+- Every table has: soft delete (`IsDeleted`, `DeletedAt`), audit columns (`CreatedAt`, `UpdatedAt`, `UserCreated`, `UserModified`) and a tenant column. The one exception is the claim-number counter `ClaimNumberSequences` (decisions.md D12).
 - Global query filters handle soft delete and tenant isolation. `RowVer` (`IsRowVersion()`) is set on aggregate roots (Claims, ClaimReserveComponents).
 - Fluent API only, no data annotations for schema. Seed data goes in via `HasData` or migrations, never startup code. There are no hard-coded GUIDs in application logic.
 - Naming: `CreateClaimCommand`, `GetClaimDetailQuery`, `ListClaimsQuery`, `ClaimDetailDto`. API routes use kebab-case plural nouns.
@@ -117,6 +125,14 @@ Rules:
 ## Commands
 
 - Build: `dotnet build ClaimsModule.sln` (must give 0 warnings; CI treats warnings as errors)
-- Domain tests: `dotnet test tests/ClaimsModule.Domain.Tests` (the other test projects are empty placeholders without the test SDK yet, so `dotnet test ClaimsModule.sln` fails on them)
+- Domain tests: `dotnet test tests/ClaimsModule.Domain.Tests`
+- Persistence model tests (no database needed): `dotnet test tests/ClaimsModule.Persistence.Tests`
+- (`ClaimsModule.Application.Tests` and `ClaimsModule.IntegrationTests` are empty placeholders without the test SDK yet, so `dotnet test ClaimsModule.sln` fails on them.)
+- Local database: `docker compose up -d` (SQL Server 2022 on port 1433; sa password in the git-ignored `.env`, template in `.env.example`)
+- Connection string: `dotnet user-secrets set "ConnectionStrings:ClaimsDb" "<connection string>" --project src/ClaimsModule.API` (the design-time factory reads the same secrets; the `ConnectionStrings__ClaimsDb` environment variable overrides them)
+- EF tool: `dotnet tool restore` (pinned in `.config/dotnet-tools.json`)
+- Add a migration: `dotnet ef migrations add <Name> -p src/ClaimsModule.Persistence -s src/ClaimsModule.API -o Migrations`
+- Apply migrations: `dotnet ef database update -p src/ClaimsModule.Persistence -s src/ClaimsModule.API` (connection string from user secrets or `ConnectionStrings__ClaimsDb`)
+- Hand-written SQL must be kept if a migration is ever regenerated: the audit-log trigger in `InitialCreate`, and `READ_COMMITTED_SNAPSHOT` in `EnableReadCommittedSnapshot` (its own migration, because `ALTER DATABASE` can't run in a transaction).
 
-_Still to add: migrations, docker compose, ng serve._
+_Still to add: ng serve._

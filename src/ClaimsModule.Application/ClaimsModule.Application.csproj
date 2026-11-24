@@ -1,6 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <!-- 12.x is the last Apache-2.0 licensed MediatR line. -->
+    <PackageReference Include="MediatR" Version="12.4.1" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\ClaimsModule.Domain\ClaimsModule.Domain.csproj" />
   </ItemGroup>
 

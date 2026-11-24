@@ -1,6 +1,6 @@
 # ClaimsModule Architecture
 
-> **Status: Phase 1 design approved; the Domain layer is implemented and unit-tested.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
+> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
 
 ClaimsModule is a standalone vertical slice of an insurance Claims Management system. It covers First Notice of Loss (FNOL) intake, the claim lifecycle, reserve management with authority-based approval, simulated general-ledger (GL) posting, document storage and an immutable audit log.
 
@@ -28,10 +28,15 @@ ClaimsModule.sln
 │   └── ClaimsModule.API/               # Controllers, exception handler, auth, Swagger, DI composition root
 ├── tests/
 │   ├── ClaimsModule.Domain.Tests/      # xUnit: aggregates, value objects, transition table, boundary values
+│   ├── ClaimsModule.Persistence.Tests/ # xUnit: EF Core model conventions, seed data, migrations up to date (no database)
 │   ├── ClaimsModule.Application.Tests/ # xUnit: validators, handlers (repository fakes)
 │   └── ClaimsModule.IntegrationTests/  # WebApplicationFactory + Testcontainers SQL Server
-└── web/claims-ui/                      # Angular app
+├── web/claims-ui/                      # Angular app
+├── docker-compose.yml                  # Local SQL Server 2022 (sa password in the git-ignored .env; decisions.md D21)
+└── .config/dotnet-tools.json           # Pinned dotnet-ef 9.0.9
 ```
+
+Local secrets (the `ClaimsDb` connection string) live in the API's user secrets, which the `dotnet ef` design-time factory also reads (decisions.md D22). Every `dotnet ef` command runs from the repository root with `-p src/ClaimsModule.Persistence -s src/ClaimsModule.API`.
 
 ### Dependency rule
 
@@ -142,7 +147,7 @@ classDiagram
 | --- | --- |
 | `Money` (Amount `decimal(19,4)`, Currency `char(3)`) | All monetary values. Currency is always `USD` for now, so multi-currency becomes a data change, not a schema change. Used in domain methods; stored as decimal amount columns plus one currency column per row (decisions.md D3). |
 | `ClaimNumber` | Formats and parses `CLM-{YYYY}-{0000000}`. |
-| `ContactInfo` (Email, Phone) | Party contact details. |
+| `ContactInfo` (Email, Phone) | Party contact details. Mapped as an EF Core complex property into the party's own `Email` and `Phone` columns. |
 | `PostingIdempotencyKey` | Builds `Reserve:{ReserveComponentId}:Change:{ChangeSequence}`. |
 
 ### 2.4 Enumerations (stored as `NVARCHAR(50)` strings through value conversion)
@@ -198,21 +203,41 @@ erDiagram
     AppUsers ||--o{ Claims : AssignedHandlerId
 ```
 
-Additional tables: `ClaimStatusTransitions` (FromStatus, ToStatus, RequiredRole), `ClaimNumberSequences` (OrganizationEntityId, Year, LastValue), `IdempotentRequests` (_Phase 3_), and the `HangFire` schema.
+Additional tables: `ClaimStatusTransitions` (FromStatus, ToStatus, RequiredRole), `ClaimNumberSequences` (OrganizationEntityId, Year, LastValue), `AppUsers`, `IdempotentRequests` (_Phase 3_), and the `HangFire` schema (_Phase 3_).
 
-**Cross-cutting columns as EF shadow properties.** Tenant, soft delete and user-audit columns (`OrganizationEntityId`, `IsDeleted`, `DeletedAt`, `CreatedAt`, `UpdatedAt`, `UserCreated`, `UserModified`) are shadow properties. A single model-building loop adds them to every entity, and a `SaveChangesInterceptor` sets their values. Domain classes stay focused on business data. Queries reach these columns with `EF.Property<T>(e, "UpdatedAt")` where needed (the SLA job).
+**How it is built** (`ClaimsModule.Persistence`):
 
-**Global query filters** on every entity: `!IsDeleted && OrganizationEntityId == _currentOrganizationEntityId`. Audit log entries and reserve transactions are never soft-deleted, but they carry the columns anyway to keep the conventions uniform.
+| Part | Where | What it does |
+| --- | --- | --- |
+| `ClaimsDbContext` | root | DbSets, conventions (decimals `(19,4)`, `datetimeoffset(7)`, enums as `NVARCHAR(50)` names), the cross-cutting columns and the query filters |
+| `IEntityTypeConfiguration<T>` | `Configurations/<Feature>/` | One per entity, Fluent API only: table and key column names from spec 9 (`ClaimId`, `ReserveHistoryId`…; decisions.md D2), lengths, relationships, indexes, CHECK constraints, `HasData` seed rows |
+| `AuditableEntityInterceptor` | `Interceptors/` | Before every save: stamps the tenant and the created/modified columns, turns deletes into soft deletes, and refuses to update or delete audit entries or delete reserve history |
+| `UnitOfWork` | root | Dispatches domain events, saves and commits in one transaction inside the execution strategy (4.2) |
+| `ClaimNumberGenerator` | `ClaimNumbers/` | The counter from 4.4 |
+| Repositories | `Repositories/` | `IClaimRepository`, `IReserveComponentRepository`, `IClaimDocumentRepository` (load aggregates with their children, add new ones) |
+| `SeedData` | `Seeding/` | The seed rows and their fixed ids |
+| `InitialCreate` | `Migrations/` | Generated, plus one hand-written step: the audit-log trigger |
+| `EnableReadCommittedSnapshot` | `Migrations/` | Hand-written, one step: turns on `READ_COMMITTED_SNAPSHOT`. Kept apart because `ALTER DATABASE` can't run in a transaction (decisions.md D23) |
+
+The ports (`ICurrentUser`, `IUnitOfWork`, `IClaimNumberGenerator`, the repositories) are interfaces in `ClaimsModule.Application/Abstractions`.
+
+**Cross-cutting columns as EF shadow properties.** Tenant, soft delete and user-audit columns (`OrganizationEntityId`, `IsDeleted`, `DeletedAt`, `CreatedAt`, `UpdatedAt`, `UserCreated`, `UserModified`) are shadow properties. A single model-building loop adds them to every domain entity, and a `SaveChangesInterceptor` sets their values. On insert, `UpdatedAt` starts equal to `CreatedAt` (decisions.md D13). `RowVer` (`ROWVERSION NOT NULL`) is a shadow property on the two aggregate roots spec 15.1 names, `Claims` and `ClaimReserveComponents`. Domain classes stay focused on business data. Queries reach these columns with `EF.Property<T>(e, "UpdatedAt")` where needed (the SLA job). The claim-number counter is the one table without them (decisions.md D12).
+
+**Global query filters** on every entity: `!IsDeleted && OrganizationEntityId == CurrentOrganizationEntityId`, where the context reads the organisation from `ICurrentUser` per request. Audit log entries and reserve transactions are never soft-deleted, but they carry the columns anyway to keep the conventions uniform.
 
 **Key indexes:**
 - Unique `(OrganizationEntityId, ClaimNumber)`
 - Unique `ReserveHistory.IdempotencyKey`
 - Unique `(ReserveComponentId, ChangeSequence)`
-- Unique `(ClaimId, ComponentType)` on components
+- Unique `(ClaimId, Component)` on components
+- Unique `(OrganizationEntityId, PolicyNumber)`, `(OrganizationEntityId, UserName)` and `(OrganizationEntityId, FromStatus, ToStatus)`; `CauseOfLossCodes.Code` is a unique alternate key, because `LossEvents.CauseOfLossCode` references it (spec 9.2)
 - `ClaimAuditLog (ClaimId, EventType, CreatedAt DESC)`, used by the audit tab and SLA deduplication
 - `Claims (Status, UpdatedAt)`, used by the SLA scan
+- An index on every foreign key
 
-**Seed data** via `HasData`: one organisation GUID, 10 cause of loss codes, 5 policies, the transition table, and 3 mock users (handler, supervisor, manager).
+**CHECK constraints** (decisions.md T4): every enum column is limited to its names; currency codes are three upper-case letters; balances are ≥ 0 except `SubrogationRecoverable`; `ChangeSequence`/`NextChangeSequence` ≥ 1; `FileSizeBytes` > 0; policy dates in order; estimated loss ≥ 0 and paired with its currency; a person party has first and last name, a company party a company name; a waived validation issue has a reason; a transition changes the status.
+
+**Seed data** via `HasData` (`Seeding/SeedData.cs`): one organisation GUID, the 10 cause of loss codes from spec 5.6, the 5 policies from spec 5.5, the 12 transitions generated from `ClaimStatusTransitionRules`, and 3 mock users (handler, supervisor, manager). Seed ids are fixed and readable: the table number in the 4th group and the row number in the last (`00000000-0000-0000-0002-000000000001` is `COL-FIRE`).
 
 ---
 
@@ -249,10 +274,10 @@ sequenceDiagram
 
 `SaveChangesAsync` on the Unit of Work:
 
-1. Opens a transaction (inside an `ExecutionStrategy`, for Azure SQL transient retries).
+1. Opens a transaction (inside an `ExecutionStrategy`, for Azure SQL transient retries). When a command must write before the final save (claim numbers, 4.4), it wraps its work in `IUnitOfWork.ExecuteInTransactionAsync`, and the save joins that transaction. Changes are accepted only after the commit, so a retried transaction saves them again.
 2. Collects domain events from the tracked aggregates and dispatches them through `IPublisher`. Handlers write audit entries through `IAuditLogService`, which adds them to the same `DbContext`.
 3. Repeats until no new events appear, then calls `SaveChanges` and commits. **The audit entries are therefore atomic with the change they describe.**
-4. After the commit, runs `IPostCommitHandler`s. This is where GL posting jobs are enqueued.
+4. After the commit, runs `IPostCommitHandler`s _(Phase 3, with the jobs)_. This is where GL posting jobs are enqueued.
 
 **Why the jobs are enqueued after the commit:** a job enqueued inside the transaction could run before the commit, or for a transaction that later rolls back. A crash between the commit and the enqueue would leave an approved transaction with `PostingStatus = Pending` and no job. A recurring `GlPostingRecoveryJob` (every 10 minutes) re-enqueues those. That is safe because the job is idempotent (4.5). Together this gives **at-least-once delivery with exactly-once effect**, without a full outbox table.
 
@@ -284,16 +309,18 @@ stateDiagram-v2
 
 ### 4.4 Claim number generation (BR-C-04)
 
-A `ClaimNumberSequences` row per (organisation, year), incremented with:
+A `ClaimNumberSequences` row per (organisation, year). `ClaimNumberGenerator` creates or increments it with one statement:
 
 ```sql
-UPDATE ClaimNumberSequences WITH (UPDLOCK, HOLDLOCK)
-SET LastValue = LastValue + 1
-OUTPUT INSERTED.LastValue
-WHERE OrganizationEntityId = @org AND Year = @year;
+MERGE ClaimNumberSequences WITH (HOLDLOCK) AS target
+USING (SELECT @org AS OrganizationEntityId, @year AS [Year]) AS source
+    ON target.OrganizationEntityId = source.OrganizationEntityId AND target.[Year] = source.[Year]
+WHEN MATCHED THEN UPDATE SET LastValue = target.LastValue + 1
+WHEN NOT MATCHED THEN INSERT (OrganizationEntityId, [Year], LastValue) VALUES (source.OrganizationEntityId, source.[Year], 1)
+OUTPUT inserted.LastValue;
 ```
 
-(When the row is missing, a `MERGE ... WITH (HOLDLOCK)` creates it.) The update runs **inside the claim's transaction**, so a rollback also rolls back the increment, which means **no gaps**. A SQL `SEQUENCE` would be simpler but leaves gaps on rollback and has no per-organisation or per-year scope. The cost is that claim creation is serialised per organisation and year until commit, which is acceptable at FNOL volumes. Soft-deleted claims keep their number, because the counter never goes down.
+`HOLDLOCK` keeps the row, or the gap where a new year's row will go, locked until the transaction ends, so two requests can't take the same number. The statement runs **inside the claim's transaction**: the generator refuses to run outside `IUnitOfWork.ExecuteInTransactionAsync` (decisions.md D14), so a rollback also rolls back the increment, which means **no gaps**. A SQL `SEQUENCE` would be simpler but leaves gaps on rollback and has no per-organisation or per-year scope. The cost is that claim creation is serialised per organisation and year until commit, which is acceptable at FNOL volumes. Soft-deleted claims keep their number, because the counter never goes down.
 
 ### 4.5 Reserves, approval and GL posting
 

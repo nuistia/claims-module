@@ -33,6 +33,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ClaimsModule.Application.Te
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ClaimsModule.IntegrationTests", "tests\ClaimsModule.IntegrationTests\ClaimsModule.IntegrationTests.csproj", "{9E8898D1-8F8F-45AE-A449-26D83CEF3E7E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ClaimsModule.Persistence.Tests", "tests\ClaimsModule.Persistence.Tests\ClaimsModule.Persistence.Tests.csproj", "{F9CE514B-73A7-4C99-AB24-D94F1E08F371}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -71,6 +73,10 @@ Global
 		{9E8898D1-8F8F-45AE-A449-26D83CEF3E7E}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9E8898D1-8F8F-45AE-A449-26D83CEF3E7E}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{9E8898D1-8F8F-45AE-A449-26D83CEF3E7E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F9CE514B-73A7-4C99-AB24-D94F1E08F371}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F9CE514B-73A7-4C99-AB24-D94F1E08F371}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F9CE514B-73A7-4C99-AB24-D94F1E08F371}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F9CE514B-73A7-4C99-AB24-D94F1E08F371}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -84,6 +90,7 @@ Global
 		{C7E99BF3-0851-4421-9BEA-60B5DDCB852B} = {E1CF669F-136F-4356-A0D7-9661DB8FEC52}
 		{CD0AC541-7C49-4DD3-8145-53496373348B} = {E1CF669F-136F-4356-A0D7-9661DB8FEC52}
 		{9E8898D1-8F8F-45AE-A449-26D83CEF3E7E} = {E1CF669F-136F-4356-A0D7-9661DB8FEC52}
+		{F9CE514B-73A7-4C99-AB24-D94F1E08F371} = {E1CF669F-136F-4356-A0D7-9661DB8FEC52}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {A10695CA-AF19-414E-A78B-5B1386018AEB}
