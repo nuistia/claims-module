@@ -125,6 +125,7 @@ Rules:
 ## Commands
 
 - Build: `dotnet build ClaimsModule.sln` (must give 0 warnings; CI treats warnings as errors)
+- CI: `.github/workflows/ci.yml` runs restore, a Release build with warnings as errors, and the Domain and Persistence tests on every pull request and push to `dev` and `main`. When a placeholder test project gets tests, add it to the workflow.
 - Domain tests: `dotnet test tests/ClaimsModule.Domain.Tests`
 - Persistence model tests (no database needed): `dotnet test tests/ClaimsModule.Persistence.Tests`
 - (`ClaimsModule.Application.Tests` and `ClaimsModule.IntegrationTests` are empty placeholders without the test SDK yet, so `dotnet test ClaimsModule.sln` fails on them.)
