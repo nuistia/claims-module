@@ -32,6 +32,7 @@ ClaimsModule.sln
 │   ├── ClaimsModule.Application.Tests/ # xUnit: validators, handlers (repository fakes)
 │   └── ClaimsModule.IntegrationTests/  # WebApplicationFactory + Testcontainers SQL Server
 ├── web/claims-ui/                      # Angular app
+├── .github/workflows/ci.yml            # Build (warnings as errors) and tests on every pull request and push to dev/main
 ├── docker-compose.yml                  # Local SQL Server 2022 (sa password in the git-ignored .env; decisions.md D21)
 └── .config/dotnet-tools.json           # Pinned dotnet-ef 9.0.9
 ```

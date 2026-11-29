@@ -55,6 +55,8 @@ dotnet test tests/ClaimsModule.Persistence.Tests
 
 Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` and `ClaimsModule.IntegrationTests` are placeholders that get their tests with the application and API layers. Until then, run the two test projects above rather than `dotnet test ClaimsModule.sln`, which fails on the empty placeholders.
 
+GitHub Actions runs the same build (with warnings treated as errors) and both test projects on every pull request and every push to `dev` and `main` (`.github/workflows/ci.yml`).
+
 ## 3. Configuration (appsettings / environment variables)
 
 Keys, with example values. `ConnectionStrings:ClaimsDb` is already used (by the migrations); the others are _TBD_ and arrive with the API.

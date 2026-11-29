@@ -18,6 +18,7 @@ Every design choice made so far, one line each, so they are easy to find before 
 | P5 | Decision | Branching | `dev` integration branch, one squashed commit per PR, `dev` → `main` as a separate stage. | Clean linear history, one reviewable unit per phase. | CLAUDE.md |
 | P6 | Refinement | Private field naming | Private instance fields and private static mutable fields use `_camelCase` (`_parties`, `_counter`). Constants and `static readonly` fields stay PascalCase. Enforced by `.editorconfig` naming rules (IDE1006). | Microsoft's C# naming guide and Rider's defaults. | Code |
 | P7 | Tradeoff | `Error` type name | Keep `Error` and suppress CA1716 on that type only. | C#-only solution; `Error` is the usual Result-pattern name, and the keyword clash is VB.NET only. | Code |
+| P8 | Decision | Continuous integration | A GitHub Actions workflow builds the solution in Release with warnings as errors and runs the Domain and Persistence tests on every pull request and push to `dev` and `main`; the test projects are listed explicitly until the placeholders get tests. | Every change is checked the same way before it merges, on GitHub's runners, with no local machine or Azure needed. | `.github/workflows/ci.yml` |
 
 ## Architecture
 

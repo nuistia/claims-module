@@ -1,0 +1,57 @@
+# Builds the solution and runs the tests for every pull request and every push to dev and main.
+# GitHub sets CI=true on its runners, so Directory.Build.props treats warnings as errors here.
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the run still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # Reuses downloaded NuGet packages between runs. The key changes whenever a project
+      # file or the shared build props change, so new or updated packages are fetched again.
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Restore
+        run: dotnet restore ClaimsModule.sln
+
+      - name: Build
+        run: dotnet build ClaimsModule.sln --configuration Release --no-restore
+
+      # The Application and integration test projects are still empty placeholders,
+      # so only the projects that contain tests are run.
+      - name: Domain tests
+        run: dotnet test tests/ClaimsModule.Domain.Tests --configuration Release --no-build
+
+      - name: Persistence tests
+        run: dotnet test tests/ClaimsModule.Persistence.Tests --configuration Release --no-build
