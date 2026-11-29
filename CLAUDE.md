@@ -40,7 +40,7 @@ Source documents (read them before you design anything):
 
 1. `dotnet build ClaimsModule.sln` gives 0 warnings and 0 errors.
 2. Every test project with tests passes (today: `ClaimsModule.Domain.Tests`, `ClaimsModule.Persistence.Tests`).
-3. Docs audit: read `README.md`, `ARCHITECTURE.md`, `CLAUDE.md`, `docs/decisions.md` and `docs/ai-corrections.md` end to end against the code and fix anything stale, wrong or missing (project tree, commands, versions, names, counts, status lines, decision references). `README.md` stays free of internal references (phase numbers, rule or decision ids).
+3. Docs audit: read `README.md`, `ARCHITECTURE.md`, `CLAUDE.md`, `docs/decisions.md`, `docs/ai-corrections.md` and `docs/azure-setup.md` end to end against the code and fix anything stale, wrong or missing (project tree, commands, versions, names, counts, status lines, decision references). `README.md` stays free of internal references (phase numbers, rule or decision ids).
 4. Squash the branch into one commit (Conventional Commits summary, short body).
 5. Write a concise PR description: summary, testing, notes.
 
@@ -134,6 +134,8 @@ Rules:
 - EF tool: `dotnet tool restore` (pinned in `.config/dotnet-tools.json`)
 - Add a migration: `dotnet ef migrations add <Name> -p src/ClaimsModule.Persistence -s src/ClaimsModule.API -o Migrations`
 - Apply migrations: `dotnet ef database update -p src/ClaimsModule.Persistence -s src/ClaimsModule.API` (connection string from user secrets or `ConnectionStrings__ClaimsDb`)
+- Bicep check: `az bicep lint --file infra/main.bicep` and `az bicep build-params --file infra/main.bicepparam` (the second needs a `JWT_SIGNING_KEY` environment variable of at least 32 characters; any value works for a local check)
+- Deploy: GitHub Actions › Deploy › Run workflow (`.github/workflows/deploy.yml`; needs the `production` environment's variables and the `JWT_SIGNING_KEY` secret, see `docs/azure-setup.md`)
 - Hand-written SQL must be kept if a migration is ever regenerated: the audit-log trigger in `InitialCreate`, and `READ_COMMITTED_SNAPSHOT` in `EnableReadCommittedSnapshot` (its own migration, because `ALTER DATABASE` can't run in a transaction).
 
 _Still to add: ng serve._
