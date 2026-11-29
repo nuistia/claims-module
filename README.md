@@ -71,7 +71,7 @@ Keys, with example values. `ConnectionStrings:ClaimsDb` is already used (by the 
 | `ReserveAuthority:SupervisorThreshold` | `10000` | Auto-approval limit |
 | `ReserveAuthority:ManagerThreshold` | `100000` | Supervisor approval limit |
 
-Secrets are never committed. Locally they go in [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) (`dotnet user-secrets`); in Azure they go in Key Vault.
+Secrets are never committed. Locally they go in [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) (`dotnet user-secrets`); in Azure the API uses its managed identity for the database and Blob storage, and the JWT signing key is kept as a GitHub environment secret, which the deploy workflow copies into an App Service application setting.
 
 ## 4. Database migrations and seed data
 
@@ -88,17 +88,24 @@ Migrations create the full schema and seed the reference data through EF Core `H
 
 ## 5. Azure deployment
 
-_TBD. Planned resources:_
+Everything except the database runs on Azure free tiers, in one resource group (`rg-claimsmodule`), with the resources in Sweden Central:
 
-| Resource | Purpose |
-| --- | --- |
-| App Service (Linux, B1+) | API and Hangfire server ("Always On" required for recurring jobs) |
-| Static Web App | Angular frontend |
-| Azure SQL Database | Application and Hangfire data |
-| Storage account | `claim-documents` container |
-| Key Vault | Connection strings and signing key |
+| Resource | Tier | Purpose |
+| --- | --- | --- |
+| App Service (Linux, .NET 9) | F1 (free) | API and Hangfire server |
+| Static Web App | Free | Angular frontend |
+| Azure SQL Database | Basic (5 DTU, 2 GB) | Application and Hangfire data |
+| Storage account | Standard LRS | `claim-documents` container |
 
-Deployment runs through a manually triggered GitHub Actions workflow: build backend → run EF migrations → build frontend → deploy both.
+The SQL Database is the one paid resource, at about $5 a month, which the free account's credit covers.
+
+The API reaches the database and Blob storage through its managed identity, so no connection password or storage key is stored anywhere.
+
+**Free-tier behaviour.** The F1 plan has no "Always On": the API sleeps after about 20 idle minutes, and background jobs (GL posting, the 15-minute SLA check) run only while it is awake. The first request after the API has slept takes up to a minute, so open the site a few minutes before using it.
+
+**Setup.** A one-time manual setup (resource group, budget alert, the SQL server and database, and a GitHub identity that signs in to Azure through OpenID Connect, so GitHub stores no password) is described in [docs/azure-setup.md](docs/azure-setup.md). The other resources are described as Bicep templates in `infra/` (`main.bicep`, one module per service, parameters in `main.bicepparam`). The Static Web App resource sits in East US 2, because West Europe isn't accepting new Static Web Apps; the site is served worldwide either way.
+
+**Deploying.** In GitHub, open Actions › Deploy › Run workflow (the button appears once the workflow is on `main`). The workflow previews and applies the infrastructure changes, applies the EF Core migrations to Azure SQL, creates the API's database user, and publishes the API. Each step can be repeated safely. It needs the `JWT_SIGNING_KEY` secret in the `production` environment (see the setup doc). _TBD:_ the frontend build and deploy, added with the Angular app.
 
 ## 6. Application walkthrough
 

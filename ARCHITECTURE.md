@@ -1,6 +1,6 @@
 # ClaimsModule Architecture
 
-> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
+> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
 
 ClaimsModule is a standalone vertical slice of an insurance Claims Management system. It covers First Notice of Loss (FNOL) intake, the claim lifecycle, reserve management with authority-based approval, simulated general-ledger (GL) posting, document storage and an immutable audit log.
 
@@ -32,7 +32,10 @@ ClaimsModule.sln
 │   ├── ClaimsModule.Application.Tests/ # xUnit: validators, handlers (repository fakes)
 │   └── ClaimsModule.IntegrationTests/  # WebApplicationFactory + Testcontainers SQL Server
 ├── web/claims-ui/                      # Angular app
+├── infra/                              # Bicep: main.bicep, main.bicepparam, modules/ (SQL, storage, Static Web App, App Service)
 ├── .github/workflows/ci.yml            # Build (warnings as errors) and tests on every pull request and push to dev/main
+├── .github/workflows/deploy.yml        # Manual deploy to Azure: Bicep, EF migrations, API (frontend job added with the Angular app)
+├── docs/                               # decisions.md (decision log), ai-corrections.md, azure-setup.md (one-time Azure setup)
 ├── docker-compose.yml                  # Local SQL Server 2022 (sa password in the git-ignored .env; decisions.md D21)
 └── .config/dotnet-tools.json           # Pinned dotnet-ef 9.0.9
 ```
@@ -458,19 +461,23 @@ web/claims-ui/src/app/
 
 ```mermaid
 flowchart LR
-    U[Browser] --> SWA[Static Web App: Angular]
-    U --> APP[App Service Linux: API + Hangfire server]
-    APP --> SQL[(Azure SQL: app schema + HangFire schema)]
-    APP --> BLOB[(Storage: claim-documents)]
-    APP --> KV[Key Vault]
-    APP -. managed identity .-> BLOB
-    APP -. managed identity .-> KV
+    U[Browser] --> SWA[Static Web App Free: Angular]
+    U --> APP[App Service F1 Linux: API + Hangfire server]
+    APP -. managed identity .-> SQL[(Azure SQL Basic: app schema + HangFire schema)]
+    APP -. managed identity .-> BLOB[(Storage Standard LRS: claim-documents)]
     U -. SAS URL .-> BLOB
+    GH[GitHub Actions] -. OIDC .-> RG[rg-claimsmodule]
 ```
 
+Everything except the database stays inside Azure's free tiers (the author's account is a free account; decisions.md Z1 to Z4, Z13). The one-time manual setup is in [`docs/azure-setup.md`](docs/azure-setup.md).
+
 - The Hangfire server runs in-process with the API. That's the simplest option, and fine for this load. The dashboard is at `/hangfire`, restricted to managers.
-- **App Service needs "Always On" (B1 or higher)**, or the recurring jobs stop when the app idles. The free F1 tier doesn't support it.
-- An Azure SQL serverless database auto-pauses: disable that, or warm it up before the live review.
+- **App Service F1 has no "Always On"** (decisions.md Z2). The app sleeps after about 20 idle minutes, so recurring jobs run only while it is awake, and a missed recurring job runs once when the app wakes. That is acceptable for an assessment demo, but not for production: there, B1 or higher with Always On keeps the 15-minute SLA check on time. A sleeping API also stops Hangfire from polling the database.
+- **Azure SQL Basic** (decisions.md Z13, replacing the free offer of Z3): created by hand in the portal, because template deployments of a SQL server were refused in two regions and the portal offered no free offer. Basic (5 DTU, 2 GB) costs about $5 a month from the free account's credit and never pauses. Because a sleeping API stops Hangfire's polling, F1 still keeps the load low.
+- **No Key Vault** (decisions.md Z5): the API's system-assigned managed identity reaches SQL (Entra authentication) and Blob storage (Storage Blob Data Contributor, also used for user-delegation SAS). The JWT signing key is a GitHub environment secret, written to an App Service application setting by the deploy workflow.
+- **Deployment** (decisions.md Z6, Z7): Bicep templates and manually triggered GitHub Actions workflows. GitHub signs in through OpenID Connect to an Entra app registration whose roles cover `rg-claimsmodule` only, so no Azure password is stored in GitHub.
+- **Templates** (`infra/`): `main.bicep` wires four modules (`sql`, which only references the hand-made server and keeps its firewall rule, `storage`, `static-web-app`, `app-service`) and assigns Storage Blob Data Contributor to the API's managed identity. Globally unique names get a 6-character suffix from `uniqueString(resourceGroup().id, location)`, so every deploy to the same group and region gives the same names; the region is included because Azure keeps a deleted name tied to its old region for a while. The deploy identity is the SQL server's only Entra admin, set when the server was created, which lets the workflow run the migrations and create the API's database user (Z8, Z13). The JWT signing key is a secure parameter, because a deployment replaces the whole app-settings list (Z9). The resources run in Sweden Central, because Germany West Central and North Europe refused new SQL servers for this subscription; the Static Web App sits in East US 2, because West Europe isn't accepting new ones (Z10). Shared-key access to storage is off (Z11).
+- **Deploy workflow** (`.github/workflows/deploy.yml`, Z12), started by hand. Job 1 previews the Bicep changes (what-if) and deploys them. Job 2 builds an EF Core migration bundle, lets the runner's IP through the SQL firewall for that job only, applies the migrations with the deploy identity's Entra sign-in, and creates the API's database user from its managed identity (by SID, so the server needs no directory read permission). Job 3 publishes the API to App Service. Every step can be repeated safely. The frontend job is added with the Angular app.
 
 ---
 
