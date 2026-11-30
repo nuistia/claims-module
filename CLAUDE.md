@@ -85,7 +85,7 @@ Rules:
 - The Unit of Work coordinates the transaction. Domain events raised by aggregates are dispatched when the Unit of Work saves.
 - AutoMapper profiles live in Application only.
 - Audit entries go only through `IAuditLogService`, never through direct `DbContext` writes from handlers. The audit log is append-only: no updates or deletes. Every entry carries the request's CorrelationId.
-- File storage goes through `IStorageService` (`AzureBlobStorageService`, `LocalFileSystemStorageService`), selected by `StorageProvider` in appsettings. Download links are 1-hour SAS URLs; file bytes are never proxied through the API.
+- File storage goes through `IStorageService` (`AzureBlobStorageService`, `LocalFileSystemStorageService`), selected by the top-level `StorageProvider` setting (spec 13's name). Download links are 1-hour user-delegation SAS URLs; file bytes are never proxied through the API in Azure (the local provider's signed link is served by the dev-only `/api/local-files/{token}` endpoint).
 - Expected failures use the **Result pattern** (`Result`, `Result<T>`, `Error` with an `ErrorType`), not exceptions. Exceptions are only for guard clauses and infrastructure failures. Validation and business-rule errors return HTTP 422 with the structured body from spec section 10.4.
 
 ## Data conventions (spec section 15)
@@ -128,8 +128,8 @@ Rules:
 - CI: `.github/workflows/ci.yml` runs restore, a Release build with warnings as errors, and the Domain, Persistence, Application and Integration tests on every pull request and push to `dev` and `main`. A new test project must be added to the workflow.
 - Domain tests: `dotnet test tests/ClaimsModule.Domain.Tests`
 - Persistence model tests (no database needed): `dotnet test tests/ClaimsModule.Persistence.Tests`
-- Application tests (pipeline behaviours, audit handlers, validators, AutoMapper configuration, GL posting enqueue and journal): `dotnet test tests/ClaimsModule.Application.Tests`
-- Integration tests (API over HTTP against a throwaway SQL Server container, needs Docker running; the Hangfire server is off there, and tests run the jobs themselves): `dotnet test tests/ClaimsModule.IntegrationTests`
+- Application tests (pipeline behaviours, audit handlers, validators, AutoMapper configuration, GL posting enqueue and journal, document file-type and file-name rules): `dotnet test tests/ClaimsModule.Application.Tests`
+- Integration tests (API over HTTP against a throwaway SQL Server container, needs Docker running; the Hangfire server is off there, and tests run the jobs themselves; uploads use the local storage provider in a temporary folder): `dotnet test tests/ClaimsModule.IntegrationTests`
 - All tests: `dotnet test ClaimsModule.sln`
 - AutoMapper licence key (optional, only a warning without it): `dotnet user-secrets set "AutoMapper:LicenseKey" "<key>" --project src/ClaimsModule.API`
 - JWT signing key for local runs: `dotnet user-secrets set "Jwt:SigningKey" "<at least 32 characters>" --project src/ClaimsModule.API`

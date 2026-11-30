@@ -5,6 +5,7 @@ using ClaimsModule.API.Correlation;
 using ClaimsModule.API.Errors;
 using ClaimsModule.Application;
 using ClaimsModule.Infrastructure;
+using ClaimsModule.Infrastructure.Storage;
 using ClaimsModule.Persistence;
 using Hangfire;
 using Microsoft.AspNetCore.Mvc;
@@ -72,6 +73,9 @@ app.UseSwaggerUI();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+
+// Download links of the local storage provider (development and tests only; decisions.md B25).
+app.MapLocalFileDownloads();
 
 // The Hangfire dashboard, Managers only (decisions.md B23); the endpoint policy replaces Hangfire's local-only check.
 app.MapHangfireDashboard(HangfireDashboard.Path, new DashboardOptions

@@ -14,6 +14,9 @@
     <PackageReference Include="Hangfire.SqlServer" Version="1.8.25" />
     <!-- The SQL client EF Core 9 uses (5.1.6), for Hangfire's connections; it supports the Azure managed-identity sign-in. -->
     <PackageReference Include="Microsoft.Data.SqlClient" Version="5.1.6" />
+    <!-- Claim documents (spec 13): Blob storage, signed in with the App Service managed identity. -->
+    <PackageReference Include="Azure.Identity" Version="1.21.0" />
+    <PackageReference Include="Azure.Storage.Blobs" Version="12.30.1" />
   </ItemGroup>
 
   <ItemGroup>

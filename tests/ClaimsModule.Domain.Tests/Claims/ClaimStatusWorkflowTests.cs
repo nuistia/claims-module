@@ -535,6 +535,24 @@ public class ClaimStatusWorkflowTests
 
     #endregion
 
+    #region IsLockedStatus tests
+
+    // The status-only check (used by document uploads) agrees with IsLocked for every status.
+    [Theory]
+    [InlineData(ClaimStatus.Draft, false)]
+    [InlineData(ClaimStatus.Open, false)]
+    [InlineData(ClaimStatus.UnderInvestigation, false)]
+    [InlineData(ClaimStatus.PendingPayment, false)]
+    [InlineData(ClaimStatus.Reopened, false)]
+    [InlineData(ClaimStatus.Closed, true)]
+    [InlineData(ClaimStatus.Withdrawn, true)]
+    public void IsLockedStatus_ByStatus(ClaimStatus status, bool expected)
+    {
+        Assert.Equal(expected, Claim.IsLockedStatus(status));
+    }
+
+    #endregion
+
     #region ValidNextStatuses tests
 
     [Fact]

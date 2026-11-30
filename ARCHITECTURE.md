@@ -1,6 +1,6 @@
 # ClaimsModule Architecture
 
-> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is in progress: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries, claim maintenance, the status workflow, the reserve workflow and its endpoints, and the Hangfire jobs (GL posting with retries and recovery, SLA monitoring) are built; documents and the Idempotency-Key header are next.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
+> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is in progress: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries, claim maintenance, the status workflow, the reserve workflow and its endpoints, the Hangfire jobs (GL posting with retries and recovery, SLA monitoring) and claim documents (upload, list, 1-hour download links on Azure Blob or local storage) are built; the Idempotency-Key header is next.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
 
 ClaimsModule is a standalone vertical slice of an insurance Claims Management system. It covers First Notice of Loss (FNOL) intake, the claim lifecycle, reserve management with authority-based approval, simulated general-ledger (GL) posting, document storage and an immutable audit log.
 
@@ -24,7 +24,7 @@ ClaimsModule.sln
 │   ├── ClaimsModule.Domain/            # Entities, value objects, enums, domain events, Result/Error types. No package references except MediatR.Contracts.
 │   ├── ClaimsModule.Application/       # Commands, queries, handlers, validators, DTOs, AutoMapper profiles, pipeline behaviours, interfaces
 │   ├── ClaimsModule.Persistence/       # DbContext, entity configurations, interceptors, migrations, seed data, repositories, Unit of Work
-│   ├── ClaimsModule.Infrastructure/    # Hangfire setup, jobs and scheduler, current user, correlation context, options; storage services (next)
+│   ├── ClaimsModule.Infrastructure/    # Hangfire setup, jobs and scheduler, storage services (Azure Blob, local), current user, correlation context, options
 │   └── ClaimsModule.API/               # Controllers, exception handler, auth, Swagger, DI composition root
 ├── tests/
 │   ├── ClaimsModule.Domain.Tests/      # xUnit: aggregates, value objects, transition table, boundary values
@@ -392,10 +392,14 @@ sequenceDiagram
 
 ### 4.7 Documents
 
-- `IStorageService` has two implementations, `AzureBlobStorageService` and `LocalFileSystemStorageService`, selected by `Storage:Provider` (`AzureBlob` | `LocalFileSystem`).
-- Blob path: `claim-documents/{organizationEntityId}/{claimId}/{documentId}-{sanitisedName}`. The document ID prefix prevents overwrites when two files share a name. The file name is reduced to `Path.GetFileName` and then an allowlist of characters.
-- Validation: 50 MB limit, MIME allowlist (PDF, JPEG, PNG, DOCX, XLSX, TXT, CSV), and a magic-byte check for the binary types.
-- Downloads use a **user-delegation SAS, read-only, 1-hour TTL**, issued through the App Service managed identity, so no account key is stored anywhere. The local provider returns a time-limited signed URL served by a dev-only endpoint.
+Endpoints (spec 10): `POST /api/claims/{id}/documents` (multipart form: `file`, `documentType`, optional `notes`; 201 with the document and its link), `GET /api/claims/{id}/documents` (newest first, each with a link) and `GET /api/claims/{id}/documents/{documentId}/download-url` (a fresh link for the Download button, so a list loaded more than an hour ago still works). Any signed-in user of the organisation may upload (spec 3: handlers upload documents).
+
+- **Provider.** `IStorageService` (Application) has two implementations in Infrastructure, `AzureBlobStorageService` and `LocalFileSystemStorageService`, chosen by the top-level `StorageProvider` setting (`AzureBlob` | `LocalFileSystem`), the key spec 13 names. The default in `appsettings.json` is `LocalFileSystem`; the deploy sets `AzureBlob` and `AzureBlobStorage__ServiceUri` (decisions.md B25).
+- **Path.** Container (or local root folder) `claim-documents`, path `{organizationEntityId}/{claimId}/{documentId}-{safeName}`. Spec 13 gives `{organisationId}/{claimId}/{sanitisedFilename}`; the document id prefix keeps a second file with the same name from overwriting the first (decisions.md B25). `DocumentFileNames` drops any folder part the browser sends (both `/` and `\`), replaces every character outside ASCII letters, digits, `.`, `-` and `_` with `_`, strips leading dots and caps the name at 100 characters, keeping the extension, so a name can't climb out of its folder (BR-D-01). The original name is kept in `DocumentName` for display.
+- **Validation** (`UploadClaimDocumentCommandValidator`): a document type; a file of 1 byte to 50 MB; a type on the allowlist (PDF, JPEG, PNG, DOCX, XLSX, TXT, CSV) whose extension belongs to the declared MIME type (`application/vnd.ms-excel` is accepted for `.csv`, as Windows browsers send it, and stored as `text/csv`); and, for the binary types, content that starts with that type's magic bytes (DOCX and XLSX are ZIP packages). Each failure is a 422 on `File`. The action accepts requests up to 51 MB, so a file just over the limit still gets the 422; anything bigger stops at the server with a 400.
+- **Upload order** (decisions.md T7): the claim's status is read (not the aggregate: a document is its own aggregate); Closed and Withdrawn claims return 422 `Claim.Locked` (B14). Then the file is written (never overwriting), then the row is saved together with its `DOCUMENT_UPLOADED` audit entry (`RelatedEntityId` = the document). If the save fails, the file is deleted again; a crash between the two can only leave an unreferenced file.
+- **Azure downloads** use a **user-delegation SAS, read-only, 1-hour TTL**, signed with a key Azure issues to the App Service managed identity, so no account key exists (Z11). The SAS also sets the response's content type and an `inline` content disposition with the original name, so the browser shows the file in the new tab. The delegation key is fetched for one day and reused for every link, so listing documents doesn't call Azure once per file. Links start five minutes in the past to allow for clock skew.
+- **Local downloads** (development and tests only): the link points at `GET /api/local-files/{token}`, mapped only when the local provider is on. The token is the file's path, name and type, signed and time-limited (1 hour) by ASP.NET Core Data Protection, the local stand-in for a SAS. The endpoint is anonymous, like a SAS URL, because a browser opens the link in a new tab without the Bearer token. Here the API does serve the bytes, which spec 13 allows for the fallback ("Return a local URL for download"); in Azure they never pass through the API (BR-D-02).
 
 ### 4.8 Authentication and authorisation
 
@@ -540,6 +544,7 @@ Everything except the database stays inside Azure's free tiers (the author's acc
 | Adjusting reserves | `PUT .../reserves/{id}` adjusts amount | Insert-only transactions | PUT creates an **Adjust transaction** |
 | BR-C-06 meaning | Draft can't go directly to Closed | No policy → warning, reserves blocked | Both are enforced (the state machine already covers the first) |
 | Claim with Critical issues | Create fails on invalid data | "Critical: claim stays in Draft" | Field-level rules (future loss date, short description, bad code) → **422, nothing saved**. State-level rules (no claimant) → saved as a Critical **issue** that blocks Open until it is resolved or waived. |
+| Document path | — | `{organisationId}/{claimId}/{sanitisedFilename}` (spec 13, BR-D-01) | **Spec, with the document id before the name**, so equal file names don't overwrite each other (decisions.md B25) |
 | Tenant column name | `OrganizationEntityId` | `OrganisationId` | **Assessment:** `OrganizationEntityId` (author's choice: matches the FRS convention named in the assessment; the only exception to the rule) |
 
 ---

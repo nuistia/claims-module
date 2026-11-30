@@ -25,6 +25,9 @@ public sealed class ClaimsApiFactory : WebApplicationFactory<Program>, IAsyncLif
     private readonly MsSqlContainer _database =
         new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-CU28-ubuntu-22.04").Build();
 
+    /// <summary>Uploaded files go to a temporary folder (local storage provider), removed when the run ends.</summary>
+    public string StorageRoot { get; } = Path.Combine(Path.GetTempPath(), "claims-module-tests", Guid.NewGuid().ToString("N"));
+
     public async Task InitializeAsync()
     {
         await _database.StartAsync();
@@ -52,6 +55,11 @@ public sealed class ClaimsApiFactory : WebApplicationFactory<Program>, IAsyncLif
     {
         await base.DisposeAsync();
         await _database.DisposeAsync();
+
+        if (Directory.Exists(StorageRoot))
+        {
+            Directory.Delete(StorageRoot, recursive: true);
+        }
     }
 
     /// <summary>
@@ -68,6 +76,8 @@ public sealed class ClaimsApiFactory : WebApplicationFactory<Program>, IAsyncLif
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:ClaimsDb", ConnectionString());
         builder.UseSetting("Jwt:SigningKey", TestSigningKey);
+        builder.UseSetting("StorageProvider", "LocalFileSystem");
+        builder.UseSetting("LocalFileStorage:RootPath", StorageRoot);
 
         // No Hangfire server: jobs are queued in the test database, and each test runs the ones it checks itself.
         builder.UseSetting("Hangfire:ServerEnabled", bool.FalseString);
