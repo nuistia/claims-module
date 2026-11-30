@@ -21,11 +21,11 @@ A vertical slice of an insurance Claims Management system, built as a technical 
 | --- | --- | --- |
 | [.NET SDK](https://dotnet.microsoft.com/download/dotnet/9.0) | 9.0.100 or later 9.0.x (pinned in `global.json`) | Backend |
 | EF Core CLI | 9.0.9, pinned as a local tool (`dotnet tool restore`) | Database migrations |
-| [Node.js](https://nodejs.org) | 22 LTS | Frontend build |
-| Angular CLI | _TBD_ | Frontend dev server |
+| [Node.js](https://nodejs.org) | 22.22.3+, 24.15+ or 26+ (the versions Angular 22 supports) | Frontend build |
+| Angular CLI | 22.3, installed with the app's packages (`npx ng ...` or the npm scripts) | Frontend dev server, tests, lint |
 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | latest | Local SQL Server 2022 (`docker-compose.yml`) |
 | [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) | latest | Deployment only |
-| IDE | — | Visual Studio 2022 (17.12+) or JetBrains Rider 2024.3+; VS Code for the Angular app |
+| IDE | — | Visual Studio 2022 (17.12+) or JetBrains Rider 2024.3+; WebStorm, Rider or VS Code for the Angular app |
 
 ## 2. Local development setup
 
@@ -52,7 +52,7 @@ A vertical slice of an insurance Claims Management system, built as a technical 
 
 6. Apply migrations and seed data (see [Database migrations](#4-database-migrations-and-seed-data)).
 7. Run the API: `dotnet run --project src/ClaimsModule.API`. Swagger opens at http://localhost:5080/swagger. Get a token from `POST /api/auth/token` with `{ "userName": "handler" }` (or `supervisor`, `manager`) and paste it into Swagger's **Authorize** button.
-8. _TBD:_ run the frontend: `cd web/claims-ui && npm install && ng serve`.
+8. Run the frontend: `cd web/claims-ui`, then `npm install` and `npm start`. It opens at http://localhost:4200 and passes `/api` calls to the API on port 5080, so start the API first.
 9. _TBD:_ sign in with one of the test users (see [Application walkthrough](#6-application-walkthrough)).
 
 ### Build and run the tests
@@ -62,11 +62,20 @@ dotnet build ClaimsModule.sln
 dotnet test ClaimsModule.sln
 ```
 
+The Angular app (in `web/claims-ui`) has its own checks:
+
+```bash
+npm run lint          # ESLint
+npm run format:check  # Prettier
+npm run test:ci       # unit tests (Vitest), one run
+npm run build         # production build into dist/claims-ui
+```
+
 The integration tests need Docker running: they start their own throwaway SQL Server 2022 container, so they don't touch your local database. To run only the tests that need no Docker, run the Domain, Persistence and Application test projects one by one (`dotnet test tests/ClaimsModule.Domain.Tests` and so on).
 
 Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` covers the request pipeline (validation, logging), the handlers and the audit entries written for domain events; `ClaimsModule.IntegrationTests` calls the API over HTTP against a real SQL Server with the real migrations applied (sign-in, error responses, correlation ids, claim intake and later changes, the claim lifecycle, reserves and their approval, the claims list, detail and audit log, reference data, Idempotency-Key repeats (including parallel ones), and the background jobs: GL posting, its failure and retry, recovery, SLA monitoring and the job dashboard).
 
-GitHub Actions runs the same build (with warnings treated as errors) and all four test projects on every pull request and every push to `dev` and `main` (`.github/workflows/ci.yml`).
+GitHub Actions runs the same build (with warnings treated as errors), all four test projects and the Angular app's checks on every pull request and every push to `dev` and `main` (`.github/workflows/ci.yml`).
 
 ## 3. Configuration (appsettings / environment variables)
 

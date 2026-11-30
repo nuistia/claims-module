@@ -39,7 +39,7 @@ Source documents (read them before you design anything):
 ### Before opening a pull request
 
 1. `dotnet build ClaimsModule.sln` gives 0 warnings and 0 errors.
-2. Every test project with tests passes (today: all four: Domain, Persistence, Application and Integration tests; `dotnet test ClaimsModule.sln` runs them all and needs Docker).
+2. Every test project with tests passes (today: all four: Domain, Persistence, Application and Integration tests; `dotnet test ClaimsModule.sln` runs them all and needs Docker), and the Angular checks pass (`npm run format:check`, `lint`, `test:ci`, `build` in `web/claims-ui`).
 3. Docs audit: read `README.md`, `ARCHITECTURE.md`, `CLAUDE.md`, `docs/decisions.md`, `docs/ai-corrections.md` and `docs/azure-setup.md` end to end against the code and fix anything stale, wrong or missing (project tree, commands, versions, names, counts, status lines, decision references). `README.md` stays free of internal references (phase numbers, rule or decision ids).
 4. Squash the branch into one commit (Conventional Commits summary, short body).
 5. Write a concise PR description: summary, testing, notes.
@@ -122,11 +122,15 @@ Rules:
 - Approve and Reject buttons show only for supervisors and managers. Retract shows only for the submitter.
 - Every API error appears in a Material snackbar. Every async action shows a loading state and disables its button.
 - Reactive Forms throughout, with Material `mat-error` messages and a custom primary palette. Layout must work from 1280px wide.
+- Minimal, calm UI with a light and a dark theme; the spec's colours wherever it names them (status badges, spec 11.1); every other colour neutral (muted green accent, warm greys).
+- No literal colours, sizes or other values in components: styling tokens live in `src/styles/` (`_tokens.scss`, `_colors.scss`, `_status-colors.scss`, `_theme-colors.scss`), TypeScript constants in `core/constants`.
+- Angular style guide file naming (`shell.ts` / class `Shell`, no `.component` suffix); standalone components, signals, zoneless.
+- Templates always live in a separate `<name>.html` file (`templateUrl`), never inline, even for one line; styles go in `<name>.scss` when the component has any.
 
 ## Commands
 
 - Build: `dotnet build ClaimsModule.sln` (must give 0 warnings; CI treats warnings as errors)
-- CI: `.github/workflows/ci.yml` runs restore, a Release build with warnings as errors, and the Domain, Persistence, Application and Integration tests on every pull request and push to `dev` and `main`. A new test project must be added to the workflow.
+- CI: `.github/workflows/ci.yml` runs restore, a Release build with warnings as errors, and the Domain, Persistence, Application and Integration tests on every pull request and push to `dev` and `main`; a second job runs the Angular app's format check, lint, unit tests and build. A new test project must be added to the workflow.
 - Domain tests: `dotnet test tests/ClaimsModule.Domain.Tests`
 - Persistence model tests (no database needed): `dotnet test tests/ClaimsModule.Persistence.Tests`
 - Application tests (pipeline behaviours, audit handlers, validators, AutoMapper configuration, GL posting enqueue and journal, document file-type and file-name rules): `dotnet test tests/ClaimsModule.Application.Tests`
@@ -144,5 +148,6 @@ Rules:
 - Bicep check: `az bicep lint --file infra/main.bicep` and `az bicep build-params --file infra/main.bicepparam` (the second needs a `JWT_SIGNING_KEY` environment variable of at least 32 characters; any value works for a local check)
 - Deploy: GitHub Actions › Deploy › Run workflow (`.github/workflows/deploy.yml`; needs the `production` environment's variables and the `JWT_SIGNING_KEY` secret, see `docs/azure-setup.md`)
 - Hand-written SQL must be kept if a migration is ever regenerated: the audit-log trigger in `InitialCreate`, and `READ_COMMITTED_SNAPSHOT` in `EnableReadCommittedSnapshot` (its own migration, because `ALTER DATABASE` can't run in a transaction).
-
-_Still to add: ng serve._
+- Frontend (from `web/claims-ui`, Node 22.22.3+, 24.15+ or 26+): `npm install`, then `npm start` (ng serve at http://localhost:4200; `/api` is proxied to http://localhost:5080, so run the API too)
+- Frontend checks: `npm run lint`, `npm run format:check` (`npm run format` fixes), `npm run test:ci` (Vitest, one run), `npm run build`
+- New Material palette: change the seeds in `src/styles/_tokens.scss`, then `npx ng generate @angular/material:theme-color --primary-color='<accent>' --neutral-color='<grey>' --neutral-variant-color='<grey>' --directory=src/styles/ --is-scss --force`

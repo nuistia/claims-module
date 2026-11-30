@@ -1,0 +1,83 @@
+@use '@angular/material' as mat;
+@use 'colors';
+@use 'theme-colors';
+@use 'tokens';
+@use 'status-colors';
+
+// One Material 3 theme for both colour schemes. With theme-type `color-scheme` Material emits
+// light-dark() colours, so switching themes only changes the CSS `color-scheme` of <html>
+// (ThemeService does that). No second theme is compiled.
+@mixin apply {
+  html {
+    color-scheme: light dark;
+
+    @include mat.theme(
+      (
+        color: (
+          primary: theme-colors.$primary-palette,
+          tertiary: theme-colors.$tertiary-palette,
+          theme-type: color-scheme,
+        ),
+        typography: (
+          brand-family: tokens.$font-family-heading,
+          plain-family: tokens.$font-family-body,
+        ),
+        density: 0,
+      )
+    );
+
+    // Material's neutral surfaces replaced by the warm neutrals of _colors.scss.
+    @include mat.theme-overrides(
+      (
+        background: colors.pair(page),
+        surface: colors.pair(page),
+        on-surface: colors.pair(text),
+        on-surface-variant: colors.pair(text-muted),
+        surface-container-lowest: colors.pair(surface),
+        surface-container-low: colors.pair(surface),
+        surface-container: colors.pair(surface-muted),
+        surface-container-high: colors.pair(surface-muted),
+        surface-container-highest: colors.pair(surface-strong),
+        outline: colors.pair(border-strong),
+        outline-variant: colors.pair(border),
+      )
+    );
+
+    // Calm, flat components: small rounded corners instead of pills, hairline borders.
+    @include mat.button-overrides(
+      (
+        filled-container-shape: tokens.$radius-m,
+        outlined-container-shape: tokens.$radius-m,
+        protected-container-shape: tokens.$radius-m,
+        text-container-shape: tokens.$radius-m,
+        tonal-container-shape: tokens.$radius-m,
+      )
+    );
+    @include mat.card-overrides(
+      (
+        elevated-container-shape: tokens.$radius-l,
+        outlined-container-shape: tokens.$radius-l,
+        outlined-container-color: colors.pair(surface),
+        outlined-outline-color: colors.pair(border),
+      )
+    );
+    @include mat.table-overrides(
+      (
+        background-color: colors.pair(surface),
+      )
+    );
+    @include mat.form-field-overrides(
+      (
+        outlined-container-shape: tokens.$radius-m,
+      )
+    );
+    @include mat.toolbar-overrides(
+      (
+        container-background-color: colors.pair(page),
+        container-text-color: colors.pair(text),
+      )
+    );
+
+    @include status-colors.status-color-properties;
+  }
+}

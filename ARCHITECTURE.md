@@ -1,6 +1,6 @@
 # ClaimsModule Architecture
 
-> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is built: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries and audit log, claim maintenance, the status workflow, the reserve workflow and its endpoints, the Hangfire jobs (GL posting with retries and recovery, SLA monitoring), claim documents (upload, list, 1-hour download links on Azure Blob or local storage) and the Idempotency-Key header; the frontend (Phase 4) is next.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
+> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is built: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries and audit log, claim maintenance, the status workflow, the reserve workflow and its endpoints, the Hangfire jobs (GL posting with retries and recovery, SLA monitoring), claim documents (upload, list, 1-hour download links on Azure Blob or local storage) and the Idempotency-Key header. Phase 4 (frontend) has started: the Angular app shell (themes, layout, lazy routes) and its CI checks are in place; the screens follow.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
 
 ClaimsModule is a standalone vertical slice of an insurance Claims Management system. It covers First Notice of Loss (FNOL) intake, the claim lifecycle, reserve management with authority-based approval, simulated general-ledger (GL) posting, document storage and an immutable audit log.
 
@@ -31,9 +31,9 @@ ClaimsModule.sln
 │   ├── ClaimsModule.Persistence.Tests/ # xUnit: EF Core model conventions, seed data, migrations up to date (no database)
 │   ├── ClaimsModule.Application.Tests/ # xUnit: pipeline behaviours, audit handlers, validators, handlers (hand-written fakes)
 │   └── ClaimsModule.IntegrationTests/  # API over HTTP: WebApplicationFactory + Testcontainers SQL Server (real migrations)
-├── web/claims-ui/                      # Angular app
+├── web/claims-ui/                      # Angular 22 app (section 6): src/app, src/styles (design tokens, theme), proxy.conf.json (dev proxy)
 ├── infra/                              # Bicep: main.bicep, main.bicepparam, modules/ (SQL, storage, Static Web App, App Service)
-├── .github/workflows/ci.yml            # Build (warnings as errors) and tests on every pull request and push to dev/main
+├── .github/workflows/ci.yml            # Build (warnings as errors), .NET tests and the Angular lint/format/test/build on every pull request and push to dev/main
 ├── .github/workflows/deploy.yml        # Manual deploy to Azure: Bicep, EF migrations, API (frontend job added with the Angular app)
 ├── docs/                               # decisions.md (decision log), ai-corrections.md, azure-setup.md (one-time Azure setup)
 ├── docker-compose.yml                  # Local SQL Server 2022 (sa password in the git-ignored .env; decisions.md D21)
@@ -532,22 +532,41 @@ Routes as in spec section 10 and assessment 3.3. JSON enums are sent and read as
 
 ---
 
-## 6. Frontend architecture _(detail in Phase 4)_
+## 6. Frontend architecture
+
+Angular 22 (the spec asks for 18+) with standalone components, signals and zoneless change detection, Angular Material 22, Reactive Forms and Vitest (decisions.md F11). File names follow the current Angular style guide: `shell.ts` holds class `Shell`, with no `.component` suffix. _Built so far: the app shell, themes, styling tokens and the three lazy routes with placeholder pages; the folders marked (later) arrive with their screens._
 
 ```
-web/claims-ui/src/app/
-├── core/        auth (mock users, role switcher), interceptors (auth, error→snackbar, correlation id), layout shell
-├── shared/      status badge, authority indicator, money pipe, confirm dialog
-├── api/         typed services + DTO models (one service per resource; the only place HttpClient is used)
-└── features/
-    ├── claims-list/   (lazy) dashboard table, filters
-    ├── fnol-intake/   (lazy) 3-step stepper, one FormGroup per step
-    └── claim-detail/  (lazy) header + 5 tabs
+web/claims-ui/
+├── proxy.conf.json      dev server: /api → http://localhost:5080 (no CORS needed locally)
+└── src/
+    ├── styles.scss      applies the theme, page background and minimum width
+    ├── styles/
+    │   ├── _tokens.scss         fonts, spacing, radii, layout widths, palette seed colours
+    │   ├── _colors.scss         neutral light/dark pairs: page, surfaces, text, borders
+    │   ├── _status-colors.scss  claim status badge colours (spec 11.1), also emitted as --status-* CSS properties
+    │   ├── _theme-colors.scss   Material 3 palettes generated from the seed colours (ng generate @angular/material:theme-color)
+    │   └── _theme.scss          one Material theme for light and dark, plus surface and component-shape overrides
+    └── app/
+        ├── app.routes.ts        lazy routes: /claims, /claims/new, /claims/:id (spec 11.4)
+        ├── core/        constants (route paths, storage keys), layout shell (toolbar, theme toggle), theme service;
+        │                (later) auth (mock users, role switcher), interceptors (auth, errors → snackbar, correlation id)
+        ├── shared/      (later) status badge, authority indicator, money pipe, confirm dialog
+        ├── api/         (later) typed services + DTO models (one service per resource; the only place HttpClient is used)
+        └── features/
+            ├── claims-list/   (lazy) dashboard table, filters
+            ├── fnol-intake/   (lazy) 3-step stepper, one FormGroup per step
+            └── claim-detail/  (lazy) header + 5 tabs
 ```
 
-- Standalone components, with lazy routes through `loadChildren` per feature.
-- State: a signal-based store service per feature, with no NgRx. The state is mostly per-screen, so NgRx's boilerplate wouldn't pay off.
-- The authority threshold indicator reads the thresholds from `GET /api/reference/reserve-authority`, so the frontend and backend can't disagree on them.
+- **Lazy routes:** each feature has its own `<feature>.routes.ts`, loaded with `loadChildren` (spec 11.4). `/claims/new` is declared before `/claims/:id`, so "new" is never read as a claim id.
+- **UI rules** (the author's): minimal screens, a light and a dark theme, the spec's colours wherever it names them, and no literal colours or sizes in components (decisions.md F12 to F14).
+- **Themes:** one Material 3 theme compiled with `theme-type: color-scheme`, so its colours are CSS `light-dark()` values. `ThemeService` switches by setting `color-scheme` on `<html>`; the first visit follows the operating system and a toggle is remembered in localStorage (F12). The custom primary palette (a muted green; neutral, because the spec names no colour) and warm grey neutrals are generated from the seed colours in `_tokens.scss` (spec 11.4). Material's surfaces are then replaced by the warm neutrals of `_colors.scss`, and buttons, fields and cards get small rounded corners. Titles use a serif font (Source Serif 4), text a sans-serif (Inter), both from Google Fonts.
+- **Status colours:** the spec's hues with our shades and a contrasting text colour, the same in both themes (F13).
+- **State:** a signal-based store service per feature, with no NgRx. The state is mostly per screen, so NgRx's boilerplate wouldn't pay off.
+- The authority threshold indicator reads the thresholds from `GET /api/reference/reserve-authority`, so the frontend and backend can't disagree on them _(added with the core layer)_.
+- **Readings for the screens** (decisions.md F1 to F10): handler name filter on the list endpoint (F1), a no-save `intake-check` call for the warnings dialog before Create Claim (F2), API errors in a snackbar from one interceptor plus inline 422 errors (F3), mock users signing in through the real token endpoint (F4), validation issues and Link policy on the Overview tab (F5), transaction type and the manager override in the reserve panel (F6), an SLA breached marker (F7), a fresh download link per click (F8), one Idempotency-Key per FNOL form (F9), and the API address read from `config.json` at start-up (F10).
+- **Tests:** unit tests only, run with `npm run test:ci` (F15).
 
 ---
 

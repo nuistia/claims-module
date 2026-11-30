@@ -1,0 +1,43 @@
+// Design tokens: the one place to change fonts, spacing and sizes of the app's own styles.
+// Colours live in _colors.scss (neutrals), _status-colors.scss (spec 11.1) and the generated
+// _theme-colors.scss (accent palette).
+
+// ----- Brand -----
+// Seed colours of the generated palettes in _theme-colors.scss: a muted green accent and warm
+// greys. To change them, run from web/claims-ui:
+// ng generate @angular/material:theme-color --primary-color='<accent>' --neutral-color='<grey>'
+//   --neutral-variant-color='<grey>' --directory=src/styles/ --is-scss
+$brand-primary-seed: #5a7a5e;
+$brand-neutral-seed: #7d7a70;
+$brand-neutral-variant-seed: #7a786c;
+
+// ----- Typography -----
+// Serif for titles, sans-serif for everything else (loaded in index.html).
+// Each list is one string with the inner quotes kept: Material writes the value into CSS
+// variables, and an unquoted name starting with a digit ("Source Serif 4") would be invalid there.
+$font-family-heading: "'Source Serif 4', Georgia, 'Times New Roman', serif";
+$font-family-body: "Inter, 'Segoe UI', Arial, sans-serif";
+$font-size-base: 14px;
+$font-size-small: 12px;
+$font-size-title: 20px;
+$font-weight-heading: 500;
+
+// ----- Spacing (4px grid) -----
+$space-xs: 4px;
+$space-s: 8px;
+$space-m: 16px;
+$space-l: 24px;
+$space-xl: 32px;
+
+// ----- Shapes -----
+$radius-s: 6px;
+$radius-m: 8px;
+$radius-l: 12px;
+$radius-pill: 999px;
+$border-width: 1px;
+
+// ----- Layout -----
+// Spec 11.4: the layout must work from 1280px wide.
+$layout-min-width: 1280px;
+$layout-content-max-width: 1200px;
+$toolbar-height: 56px;
