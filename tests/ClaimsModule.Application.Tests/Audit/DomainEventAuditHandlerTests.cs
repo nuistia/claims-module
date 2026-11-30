@@ -196,6 +196,60 @@ public class DomainEventAuditHandlerTests
 
     #endregion
 
+    #region ClaimStatusChangedAuditHandler tests
+
+    // Spec 14.1: STATUS_CHANGED with OldValue = previous status and NewValue = new status.
+    [Fact]
+    public async Task ClaimStatusChanged_WritesStatusChangedWithOldAndNewStatus()
+    {
+        await new ClaimStatusChangedAuditHandler(_auditLog).Handle(
+            new ClaimStatusChanged(ClaimId, ClaimStatus.Draft, ClaimStatus.Open, null, OccurredAt), default);
+
+        var entry = AssertSingleEntry(AuditEventTypes.StatusChanged);
+        Assert.Equal("Status changed from Draft to Open.", entry.Description);
+        Assert.Equal("Draft", ReadJson(entry.OldValue, "status"));
+        Assert.Equal("Open", ReadJson(entry.NewValue, "status"));
+        Assert.Null(ReadJson(entry.NewValue, "reason"));
+    }
+
+    // Spec 14.1: CLAIM_CLOSED "NewValue includes closure reason", next to STATUS_CHANGED.
+    [Fact]
+    public async Task ClaimStatusChanged_ToClosed_AlsoWritesClaimClosedWithReason()
+    {
+        await new ClaimStatusChangedAuditHandler(_auditLog).Handle(
+            new ClaimStatusChanged(ClaimId, ClaimStatus.Open, ClaimStatus.Closed, "Settled.", OccurredAt), default);
+
+        Assert.Equal([AuditEventTypes.StatusChanged, AuditEventTypes.ClaimClosed], _auditLog.Entries.Select(e => e.EventType));
+        var closed = _auditLog.Entries[1];
+        Assert.Equal(ClaimId, closed.ClaimId);
+        Assert.Equal(OccurredAt, closed.OccurredAt);
+        Assert.Equal("Settled.", ReadJson(closed.NewValue, "reason"));
+    }
+
+    // Spec 14.1: CLAIM_REOPENED "NewValue includes reopen reason", next to STATUS_CHANGED.
+    [Fact]
+    public async Task ClaimStatusChanged_ToReopened_AlsoWritesClaimReopenedWithReason()
+    {
+        await new ClaimStatusChangedAuditHandler(_auditLog).Handle(
+            new ClaimStatusChanged(ClaimId, ClaimStatus.Closed, ClaimStatus.Reopened, "New evidence.", OccurredAt), default);
+
+        Assert.Equal([AuditEventTypes.StatusChanged, AuditEventTypes.ClaimReopened], _auditLog.Entries.Select(e => e.EventType));
+        Assert.Equal("New evidence.", ReadJson(_auditLog.Entries[1].NewValue, "reason"));
+    }
+
+    // Withdrawal has no event type of its own in spec 14.1: its reason goes on STATUS_CHANGED.
+    [Fact]
+    public async Task ClaimStatusChanged_ToWithdrawn_WritesOnlyStatusChangedWithReason()
+    {
+        await new ClaimStatusChangedAuditHandler(_auditLog).Handle(
+            new ClaimStatusChanged(ClaimId, ClaimStatus.Open, ClaimStatus.Withdrawn, "Claimant withdrew.", OccurredAt), default);
+
+        var entry = AssertSingleEntry(AuditEventTypes.StatusChanged);
+        Assert.Equal("Claimant withdrew.", ReadJson(entry.NewValue, "reason"));
+    }
+
+    #endregion
+
     private Application.Abstractions.Audit.AuditEntry AssertSingleEntry(string eventType)
     {
         var entry = Assert.Single(_auditLog.Entries);

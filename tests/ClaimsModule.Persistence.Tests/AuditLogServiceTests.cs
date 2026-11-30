@@ -4,6 +4,7 @@ using ClaimsModule.Domain.Audit;
 using ClaimsModule.Persistence.Audit;
 using ClaimsModule.Persistence.Seeding;
 using Microsoft.EntityFrameworkCore;
+using ClaimsModule.Domain.Users.Enums;
 
 namespace ClaimsModule.Persistence.Tests;
 
@@ -87,6 +88,8 @@ public class AuditLogServiceTests
     private sealed class FixedUser(Guid? userId) : ICurrentUser
     {
         public Guid? UserId => userId;
+
+        public UserRole? Role => null;
 
         public Guid OrganizationEntityId => SeedData.OrganizationEntityId;
     }

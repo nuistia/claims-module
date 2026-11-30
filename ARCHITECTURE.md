@@ -1,6 +1,6 @@
 # ClaimsModule Architecture
 
-> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
+> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is in progress: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries, claim maintenance and the status workflow are built; reserves, the Hangfire jobs, documents and the Idempotency-Key header are next.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
 
 ClaimsModule is a standalone vertical slice of an insurance Claims Management system. It covers First Notice of Loss (FNOL) intake, the claim lifecycle, reserve management with authority-based approval, simulated general-ledger (GL) posting, document storage and an immutable audit log.
 
@@ -138,7 +138,7 @@ classDiagram
 
 `Claim`, `LossEvent`, `ClaimParty`, `ClaimRiskObject`, `ClaimValidationIssue`, `ReserveComponent`, `ReserveTransaction`, `ClaimDocument`, `ClaimAuditLogEntry`, `Policy`, `CauseOfLossCode`, `ClaimStatusTransition`, `AppUser`.
 
-- Entities expose behaviour, not setters, for example `claim.AddParty(...)` and `claim.WaiveValidationIssue(...)` (and, in Phase 3, `claim.TransitionTo(...)` and `component.Submit(...)`). Collections are exposed as `IReadOnlyCollection<T>`. Expected failures come back as a `Result` (see 4.9).
+- Entities expose behaviour, not setters, for example `claim.AddParty(...)` and `claim.WaiveValidationIssue(...)` `claim.ChangeStatus(...)` (and, with the reserve commands, `component.Submit(...)`). Collections are exposed as `IReadOnlyCollection<T>`. Expected failures come back as a `Result` (see 4.9).
 - **Added beyond the spec's entity list:**
   - `ClaimValidationIssue`: closure condition CC-02 and rule BR-C-02 need validation issues stored, with a status (Open / Acknowledged / Resolved / Waived).
   - `AppUser`: seeded mock users for names, roles and test logins.
@@ -166,7 +166,7 @@ Audit event types are string constants (`AuditEventTypes.ClaimCreated = "CLAIM_C
 
 - **`ReserveAuthorityPolicy`** _(Phase 3)_: maps a transaction amount to the required authority (None, Supervisor or Manager) and checks whether a user's role covers it. Thresholds come from `ReserveAuthorityOptions` ($10,000 and $100,000 by default) and are passed in as plain values, so Domain stays free of configuration code.
 - **`ClaimStatusTransitionRules`**: the allowed status pairs from spec 4.2 and the role each needs, as one list in Domain. It is the single source for the seeded `ClaimStatusTransitions` table (see 4.3), so code and data can't drift apart.
-- **Transition guards** _(Phase 3)_: the conditions per transition (closure conditions CC-01 to CC-04, at least one claimant, at least one approved reserve) are checked by `Claim.TransitionTo`.
+- **Transition guards**: the conditions per transition (closure conditions CC-01 to CC-04, at least one claimant, at least one approved reserve) are checked by `Claim.ChangeStatus`. The reserve facts come from another aggregate, so the command handler reads them and passes them in as a `ClaimReserveSummary` (decisions.md B16).
 
 ### 2.6 Domain events
 
@@ -177,7 +177,7 @@ Aggregates raise events into an internal list. The Unit of Work dispatches them 
 | `ClaimCreated` | `Claim.Create` | Audit `CLAIM_CREATED` |
 | `ValidationIssueRaised` | `Claim` | Audit `VALIDATION_ISSUE_ADDED` |
 | `ValidationIssueWaived` | `Claim.WaiveValidationIssue` | Audit `VALIDATION_ISSUE_WAIVED` (an event type we added; carries the reason) |
-| `ClaimStatusChanged` _(Phase 3)_ | `Claim.TransitionTo` | Audit `STATUS_CHANGED` (+ `CLAIM_CLOSED` / `CLAIM_REOPENED`) |
+| `ClaimStatusChanged` | `Claim.ChangeStatus` (twice on a reopen) | Audit `STATUS_CHANGED` (+ `CLAIM_CLOSED` / `CLAIM_REOPENED`) |
 | `PartyAdded` / `PartyRemoved` | `Claim` | Audit `PARTY_ADDED` / `PARTY_REMOVED` |
 | `ValidationIssueAcknowledged` | `Claim.AcknowledgeValidationIssue` | Audit `VALIDATION_ISSUE_ACKNOWLEDGED` (an event type we added, decisions.md B11) |
 | `PolicyLinked` | `Claim.LinkPolicy` | Audit `POLICY_LINKED` (an event type we added) |
@@ -294,7 +294,7 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> Draft
-    Draft --> Open : no open Critical issues (resolved or waived), ≥1 Claimant, handler set
+    Draft --> Open : no open Critical issues (resolved or waived), ≥1 Claimant, loss-date warning acknowledged, handler set
     Open --> UnderInvestigation
     Open --> PendingPayment : ≥1 approved reserve
     Open --> Closed : CC-01..04
@@ -310,9 +310,11 @@ stateDiagram-v2
 
 - The allowed pairs and their required role live in the **`ClaimStatusTransitions` table**, as the assessment requires ("validate against allowed transitions table"). The table is seeded through `HasData` from one static definition in Domain, so code and data can't drift apart.
 - An invalid pair returns **422 listing the valid next statuses** (BR-ST-01). A failed guard returns **422 listing every blocking condition**, not only the first one (BR-ST-03).
-- **Closing with open reserves (CC-04)** returns a warning, unless the request includes `confirmOpenReserves: true` and a justification note.
+- **Closing with open reserves (CC-04)** returns a warning, unless the request includes `confirmOpenReserves: true` and a justification note (the `reason`).
+- **Loss-date warning (BR-C-02)** must be acknowledged before Draft → Open; other Warnings don't block (decisions.md B15).
+- **Edit lock:** a Closed or Withdrawn claim can't be edited (422 `Claim.Locked`); a Closed claim can only be reopened (decisions.md B14).
 - **Reopen** is a single command: Closed → Reopened → Open. It writes two `STATUS_CHANGED` entries plus `CLAIM_REOPENED`.
-- **Who may transition (agreed 2026-11-22):** a Handler may perform every transition except Closed → Reopened, which needs Supervisor or Manager. Managers inherit Supervisor rights and Supervisors inherit Handler rights. The rule lives in the `RequiredRole` column of the seeded `ClaimStatusTransitions` rows (Handler on all rows, Supervisor on Closed → Reopened), not in code.
+- **Who may transition (agreed 2026-11-22):** a Handler may perform every transition except Closed → Reopened, which needs Supervisor or Manager. Managers inherit Supervisor rights and Supervisors inherit Handler rights. The rule lives in the `RequiredRole` column of the seeded `ClaimStatusTransitions` rows (Handler on all rows, Supervisor on Closed → Reopened), not in code. The command handler compares it with `ICurrentUser.Role` (from the token) and returns 403 when the role is too low.
 - **Assigning a handler:** if no handler is assigned when the claim moves Draft → Open, the acting user is assigned.
 
 ### 4.4 Claim number generation (BR-C-04)
@@ -430,7 +432,7 @@ An action filter on POST endpoints stores `(OrganizationEntityId, Key, RequestHa
 
 ## 5. API surface
 
-Routes as in spec section 10 and assessment 3.3. JSON enums are sent and read as names (`"Draft"`, `"Claimant"`). `POST /api/claims` takes the whole intake in one body and returns 201 with the claim detail (decisions.md A25). **Additions** (needed by spec rules, marked in Swagger):
+Routes as in spec section 10 and assessment 3.3. JSON enums are sent and read as names (`"Draft"`, `"Claimant"`). `POST /api/claims` takes the whole intake in one body and returns 201 with the claim detail (decisions.md A25). `PUT /api/claims/{id}/status` takes the spec's `{ targetStatus, reason? }` plus `confirmOpenReserves` for CC-04, and returns 204 (decisions.md B16). **Additions** (needed by spec rules, marked in Swagger):
 
 | Route | Why |
 | --- | --- |

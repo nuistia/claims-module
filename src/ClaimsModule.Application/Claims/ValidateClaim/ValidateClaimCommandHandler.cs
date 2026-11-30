@@ -41,7 +41,12 @@ internal sealed class ValidateClaimCommandHandler : ICommandHandler<ValidateClai
             ? await _readDb.Policies.FirstOrDefaultAsync(p => p.Id == policyId, cancellationToken)
             : null;
 
-        claim.RevalidateIntakeIssues(policy, _timeProvider.GetUtcNow());
+        var revalidated = claim.RevalidateIntakeIssues(policy, _timeProvider.GetUtcNow());
+        if (revalidated.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<ValidationIssueDto>>(revalidated.Errors);
+        }
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         // Same order as the claim detail.

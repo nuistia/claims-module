@@ -3,6 +3,7 @@ using ClaimsModule.Persistence.Seeding;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using ClaimsModule.Domain.Users.Enums;
 
 namespace ClaimsModule.Persistence.Tests;
 
@@ -27,6 +28,8 @@ internal static class ModelFixture
     private sealed class SeedOrganizationUser : ICurrentUser
     {
         public Guid? UserId => null;
+
+        public UserRole? Role => null;
 
         public Guid OrganizationEntityId => SeedData.OrganizationEntityId;
     }

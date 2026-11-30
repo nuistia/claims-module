@@ -28,7 +28,12 @@ internal sealed class UpdateClaimNotesCommandHandler : ICommandHandler<UpdateCla
             return ClaimErrors.NotFound(request.ClaimId);
         }
 
-        claim.UpdateNotes(request.Notes, _timeProvider.GetUtcNow());
+        var updated = claim.UpdateNotes(request.Notes, _timeProvider.GetUtcNow());
+        if (updated.IsFailure)
+        {
+            return updated;
+        }
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Success();
     }

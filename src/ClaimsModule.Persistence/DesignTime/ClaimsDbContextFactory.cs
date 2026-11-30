@@ -1,4 +1,5 @@
 using ClaimsModule.Application.Abstractions;
+using ClaimsModule.Domain.Users.Enums;
 using ClaimsModule.Persistence.Seeding;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
@@ -38,6 +39,8 @@ internal sealed class ClaimsDbContextFactory : IDesignTimeDbContextFactory<Claim
     private sealed class SeedOrganizationUser : ICurrentUser
     {
         public Guid? UserId => null;
+
+        public UserRole? Role => null;
 
         public Guid OrganizationEntityId => SeedData.OrganizationEntityId;
     }
