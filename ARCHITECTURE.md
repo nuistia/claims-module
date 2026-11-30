@@ -29,7 +29,7 @@ ClaimsModule.sln
 ├── tests/
 │   ├── ClaimsModule.Domain.Tests/      # xUnit: aggregates, value objects, transition table, boundary values
 │   ├── ClaimsModule.Persistence.Tests/ # xUnit: EF Core model conventions, seed data, migrations up to date (no database)
-│   ├── ClaimsModule.Application.Tests/ # xUnit: validators, handlers (repository fakes)
+│   ├── ClaimsModule.Application.Tests/ # xUnit: pipeline behaviours, audit handlers, validators, handlers (hand-written fakes)
 │   └── ClaimsModule.IntegrationTests/  # WebApplicationFactory + Testcontainers SQL Server
 ├── web/claims-ui/                      # Angular app
 ├── infra/                              # Bicep: main.bicep, main.bicepparam, modules/ (SQL, storage, Static Web App, App Service)
@@ -55,7 +55,7 @@ flowchart LR
 ```
 
 - **Domain** depends on nothing. Domain events implement `INotification` from the dependency-free `MediatR.Contracts` package, so Domain never references MediatR itself.
-- **Application** defines the ports it needs (`IClaimRepository`, `IUnitOfWork`, `IStorageService`, `IAuditLogService`, `IBackgroundJobScheduler`, `ICurrentUser`, `IReadDbContext`). Persistence and Infrastructure implement them.
+- **Application** defines the ports it needs (`IClaimRepository`, `IUnitOfWork`, `IStorageService`, `IAuditLogService`, `IBackgroundJobScheduler`, `ICurrentUser`, `ICorrelationContext`, `IReadDbContext`). Persistence and Infrastructure implement them.
 - **API** is the only composition root. Each lower project exposes one `AddXxx(this IServiceCollection, IConfiguration)` extension method.
 - **Persistence vs Infrastructure:** the split is required by the assessment. Persistence owns everything EF Core. Infrastructure owns everything outside the process (Blob, Hangfire, identity).
 
@@ -176,9 +176,9 @@ Aggregates raise events into an internal list. The Unit of Work dispatches them 
 | --- | --- | --- |
 | `ClaimCreated` | `Claim.Create` | Audit `CLAIM_CREATED` |
 | `ValidationIssueRaised` | `Claim` | Audit `VALIDATION_ISSUE_ADDED` |
-| `ValidationIssueWaived` | `Claim.WaiveValidationIssue` | Audit (an event type we added; carries the reason) |
+| `ValidationIssueWaived` | `Claim.WaiveValidationIssue` | Audit `VALIDATION_ISSUE_WAIVED` (an event type we added; carries the reason) |
 | `ClaimStatusChanged` _(Phase 3)_ | `Claim.TransitionTo` | Audit `STATUS_CHANGED` (+ `CLAIM_CLOSED` / `CLAIM_REOPENED`) |
-| `PartyAdded` / `PartyRemoved` | `Claim` | Audit |
+| `PartyAdded` / `PartyRemoved` | `Claim` | Audit `PARTY_ADDED` / `PARTY_REMOVED` |
 | `ReserveTransactionSubmitted` _(Phase 3, as are the reserve events below)_ | `ReserveComponent.Submit` | Audit `RESERVE_CREATED` |
 | `ReserveTransactionAutoApproved` | `ReserveComponent.Submit` | Audit `RESERVE_AUTO_APPROVED`; **after commit:** enqueue GL posting |
 | `ReserveTransactionApproved` | `ReserveComponent.Approve` | Audit `RESERVE_APPROVED`; **after commit:** enqueue GL posting |
@@ -270,9 +270,10 @@ sequenceDiagram
     H-->>C: ClaimCreatedDto
 ```
 
+- **Requests** implement `ICommand`, `ICommand<T>` or `IQuery<T>` (Application `Messaging`), so every handler returns a `Result` or `Result<T>` and the pipeline behaviours can rely on that. MediatR runs `LoggingBehaviour` (request name, duration, error codes), then `ValidationBehaviour`, then the handler.
 - **Commands** load aggregates through repositories, call domain methods, and save through `IUnitOfWork`. They return a small result DTO.
 - **Queries** never touch repositories or the Unit of Work. They read through `IReadDbContext` (`AsNoTracking` `IQueryable<T>`) and use AutoMapper `ProjectTo<TDto>` to produce SQL-side projections. This is the "read side" of CQRS without the cost of a separate read store.
-- **Validation has two layers.** FluentValidation checks input shape and reference data on the command; for example BR-C-05 uses an async validator that checks the cause of loss code exists and is active. Aggregates enforce state rules and return a failed `Result` with an `Error` (for example `ClaimErrors.PartyNotActive`); exceptions are kept for guard clauses (a programming error) and infrastructure failures.
+- **Validation has two layers.** FluentValidation checks input shape and reference data on the command; for example BR-C-05 uses an async validator that checks the cause of loss code exists and is active. `ValidationBehaviour` runs every validator of the request, collects all failures at once and returns them as `Validation` errors tied to their field (decisions.md A12). Only rules with `Severity.Error` block; spec 8's Warning rules are recorded by the handler as validation issues on the claim (A13). Aggregates enforce state rules and return a failed `Result` with an `Error` (for example `ClaimErrors.PartyNotActive`); exceptions are kept for guard clauses (a programming error) and infrastructure failures.
 
 ### 4.2 Unit of Work and domain event dispatch
 
@@ -407,8 +408,9 @@ sequenceDiagram
   | `DbUpdateConcurrencyException` | 409 |
   | anything else | 500, without exposing details |
 
+- The `errors` object groups messages by field: an `Error` with a `Field` (for example `LossDate`, set by `ValidationBehaviour` or by `Error.ForField`) goes under that name, any other error under its `Code` (decisions.md A12).
 - Every response includes a `traceId`.
-- **Correlation ID:** middleware reads `X-Correlation-ID` or generates one, adds it to the logging scope, and `IAuditLogService` stamps it on every audit entry in that request.
+- **Correlation ID:** middleware reads `X-Correlation-ID` or generates one, adds it to the logging scope and exposes it through `ICorrelationContext`; `IAuditLogService` stamps it, with the acting user, on every audit entry in that request (decisions.md A14).
 - Structured logging through `ILogger` with Serilog sinks: console, plus Application Insights in Azure.
 
 ### 4.10 Idempotency-Key header _(Phase 3)_

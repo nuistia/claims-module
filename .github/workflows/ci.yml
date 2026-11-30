@@ -48,10 +48,13 @@ jobs:
       - name: Build
         run: dotnet build ClaimsModule.sln --configuration Release --no-restore
 
-      # The Application and integration test projects are still empty placeholders,
+      # The integration test project is still an empty placeholder,
       # so only the projects that contain tests are run.
       - name: Domain tests
         run: dotnet test tests/ClaimsModule.Domain.Tests --configuration Release --no-build
 
       - name: Persistence tests
         run: dotnet test tests/ClaimsModule.Persistence.Tests --configuration Release --no-build
+
+      - name: Application tests
+        run: dotnet test tests/ClaimsModule.Application.Tests --configuration Release --no-build

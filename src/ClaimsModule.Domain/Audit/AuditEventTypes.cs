@@ -12,6 +12,9 @@ public static class AuditEventTypes
     public const string ClaimClosed = "CLAIM_CLOSED";
     public const string ClaimReopened = "CLAIM_REOPENED";
     public const string ValidationIssueAdded = "VALIDATION_ISSUE_ADDED";
+
+    /// <summary>Not in spec 14.1: records who waived a Critical issue and why (decisions.md D8).</summary>
+    public const string ValidationIssueWaived = "VALIDATION_ISSUE_WAIVED";
     public const string PartyAdded = "PARTY_ADDED";
     public const string PartyRemoved = "PARTY_REMOVED";
     public const string ReserveCreated = "RESERVE_CREATED";

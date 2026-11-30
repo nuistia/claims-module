@@ -86,6 +86,28 @@ public class ResultTests
 
     #endregion
 
+    #region Constructor tests
+
+    // The public constructor only creates failures, so it can't produce a success without a value.
+    [Fact]
+    public void Constructor_WithErrors_CreatesFailure()
+    {
+        var error = Error.Validation("A.B", "x");
+
+        var result = new Result<int>([error]);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(error, result.Error);
+    }
+
+    [Fact]
+    public void Constructor_WithoutErrors_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => new Result<int>([]));
+    }
+
+    #endregion
+
     #region Implicit conversion tests
 
     [Fact]

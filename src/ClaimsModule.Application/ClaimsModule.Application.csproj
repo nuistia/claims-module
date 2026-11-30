@@ -3,6 +3,14 @@
   <ItemGroup>
     <!-- 12.x is the last Apache-2.0 licensed MediatR line. -->
     <PackageReference Include="MediatR" Version="12.4.1" />
+    <PackageReference Include="FluentValidation" Version="12.1.1" />
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.1" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.9" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lets the unit tests reach the internal behaviours and event handlers. -->
+    <InternalsVisibleTo Include="ClaimsModule.Application.Tests" />
   </ItemGroup>
 
   <ItemGroup>

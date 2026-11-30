@@ -89,9 +89,19 @@ public sealed class Result<TValue> : Result
         _value = value;
     }
 
-    internal Result(IReadOnlyList<Error> errors)
+    /// <summary>
+    /// A failure with the given errors. Public so that generic code, such as a pipeline behaviour that only knows
+    /// the response type, can create a failed <c>Result&lt;T&gt;</c>; elsewhere use <see cref="Result.Failure{TValue}(Error)"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">No errors were given: a failure needs at least one.</exception>
+    public Result(IReadOnlyList<Error> errors)
         : base(errors)
     {
+        ArgumentNullException.ThrowIfNull(errors);
+        if (errors.Count == 0)
+        {
+            throw new ArgumentException("A failure needs at least one error.", nameof(errors));
+        }
     }
 
     /// <summary>The value. Only valid on a success.</summary>
