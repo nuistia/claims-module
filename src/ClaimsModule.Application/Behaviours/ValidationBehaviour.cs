@@ -34,11 +34,17 @@ internal sealed class ValidationBehaviour<TRequest, TResponse> : IPipelineBehavi
             return await next();
         }
 
+        // One validator at a time, never Task.WhenAll: async rules query the request's scoped DbContext, which allows
+        // only one operation at a time, and the validation context is shared and not thread-safe (ai-corrections #17).
         var context = new ValidationContext<TRequest>(request);
-        var results = await Task.WhenAll(_validators.Select(v => v.ValidateAsync(context, cancellationToken)));
+        var failures = new List<FluentValidation.Results.ValidationFailure>();
+        foreach (var validator in _validators)
+        {
+            var result = await validator.ValidateAsync(context, cancellationToken);
+            failures.AddRange(result.Errors);
+        }
 
-        var errors = results
-            .SelectMany(result => result.Errors)
+        var errors = failures
             .Where(failure => failure.Severity == Severity.Error)
             .Select(failure => Error.Validation(failure.ErrorCode, failure.ErrorMessage).ForField(failure.PropertyName))
             .Distinct()

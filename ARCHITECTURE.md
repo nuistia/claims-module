@@ -1,6 +1,6 @@
 # ClaimsModule Architecture
 
-> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is in progress: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries, claim maintenance, the status workflow, the reserve workflow and its endpoints, the Hangfire jobs (GL posting with retries and recovery, SLA monitoring) and claim documents (upload, list, 1-hour download links on Azure Blob or local storage) are built; the Idempotency-Key header is next.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
+> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is built: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries and audit log, claim maintenance, the status workflow, the reserve workflow and its endpoints, the Hangfire jobs (GL posting with retries and recovery, SLA monitoring), claim documents (upload, list, 1-hour download links on Azure Blob or local storage) and the Idempotency-Key header; the frontend (Phase 4) is next.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
 
 ClaimsModule is a standalone vertical slice of an insurance Claims Management system. It covers First Notice of Loss (FNOL) intake, the claim lifecycle, reserve management with authority-based approval, simulated general-ledger (GL) posting, document storage and an immutable audit log.
 
@@ -55,7 +55,7 @@ flowchart LR
 ```
 
 - **Domain** depends on nothing. Domain events implement `INotification` from the dependency-free `MediatR.Contracts` package, so Domain never references MediatR itself.
-- **Application** defines the ports it needs (`IClaimRepository`, `IUnitOfWork`, `IPostCommitHandler`, `IStorageService`, `IAuditLogService`, `IBackgroundJobScheduler`, `IJobScanReader`, `ICurrentUser`, `ICorrelationContext`, `IUserDirectory`, `IAccessTokenIssuer`, `IReadDbContext`). Persistence and Infrastructure implement them.
+- **Application** defines the ports it needs (`IClaimRepository`, `IUnitOfWork`, `IPostCommitHandler`, `IStorageService`, `IAuditLogService`, `IBackgroundJobScheduler`, `IJobScanReader`, `ICurrentUser`, `ICorrelationContext`, `IUserDirectory`, `IAccessTokenIssuer`, `IReadDbContext`, `IIdempotencyStore`). Persistence and Infrastructure implement them.
 - **API** is the only composition root. Each lower project exposes one `AddXxx(this IServiceCollection, IConfiguration)` extension method.
 - **Persistence vs Infrastructure:** the split is required by the assessment. Persistence owns everything EF Core. Infrastructure owns everything outside the process (Blob, Hangfire, identity).
 
@@ -212,7 +212,7 @@ erDiagram
     AppUsers ||--o{ Claims : AssignedHandlerId
 ```
 
-Additional tables: `ClaimStatusTransitions` (FromStatus, ToStatus, RequiredRole), `ClaimNumberSequences` (OrganizationEntityId, Year, LastValue), `AppUsers`, `IdempotentRequests` (_Phase 3_), and the `HangFire` schema, which Hangfire creates and upgrades itself when the API first uses its storage, so it is not in the EF migrations (decisions.md B23). The database must exist by then: apply the migrations before the first start.
+Additional tables: `ClaimStatusTransitions` (FromStatus, ToStatus, RequiredRole), `ClaimNumberSequences` (OrganizationEntityId, Year, LastValue), `AppUsers`, `IdempotentRequests` (4.10; a storage detail of the API, with the usual tenant, soft-delete and audit columns), and the `HangFire` schema, which Hangfire creates and upgrades itself when the API first uses its storage, so it is not in the EF migrations (decisions.md B23). The database must exist by then: apply the migrations before the first start.
 
 **How it is built** (`ClaimsModule.Persistence`):
 
@@ -278,7 +278,7 @@ sequenceDiagram
 - **Requests** implement `ICommand`, `ICommand<T>` or `IQuery<T>` (Application `Messaging`), so every handler returns a `Result` or `Result<T>` and the pipeline behaviours can rely on that. MediatR runs `LoggingBehaviour` (request name, duration, error codes), then `ValidationBehaviour`, then the handler.
 - **Commands** load aggregates through repositories, call domain methods, and save through `IUnitOfWork`. They return a small result DTO.
 - **Queries** never touch repositories or the Unit of Work. They read through `IReadDbContext` (`AsNoTracking` `IQueryable<T>`) and use AutoMapper `ProjectTo<TDto>` to produce SQL-side projections. This is the "read side" of CQRS without the cost of a separate read store. Values from other tables (cause of loss name, handler name, total reserves) and the derived SLA flag are filled after the page is read, with one small query each (decisions.md A23, A24). Enum columns hold names, so a query that must sort by an enum's order sorts in memory.
-- **Validation has two layers.** FluentValidation checks input shape and reference data on the command; for example BR-C-05 uses an async validator that checks the cause of loss code exists and is active. `ValidationBehaviour` runs every validator of the request, collects all failures at once and returns them as `Validation` errors tied to their field (decisions.md A12). Only rules with `Severity.Error` block; spec 8's Warning rules are recorded by the handler as validation issues on the claim (A13). Aggregates enforce state rules and return a failed `Result` with an `Error` (for example `ClaimErrors.PartyNotActive`); exceptions are kept for guard clauses (a programming error) and infrastructure failures.
+- **Validation has two layers.** FluentValidation checks input shape and reference data on the command; for example BR-C-05 uses an async validator that checks the cause of loss code exists and is active. `ValidationBehaviour` runs every validator of the request, one after another (4.12), collects all failures and returns them as `Validation` errors tied to their field (decisions.md A12). Only rules with `Severity.Error` block; spec 8's Warning rules are recorded by the handler as validation issues on the claim (A13). Aggregates enforce state rules and return a failed `Result` with an `Error` (for example `ClaimErrors.PartyNotActive`); exceptions are kept for guard clauses (a programming error) and infrastructure failures.
 
 ### 4.2 Unit of Work and domain event dispatch
 
@@ -435,11 +435,49 @@ Endpoints (spec 10): `POST /api/claims/{id}/documents` (multipart form: `file`, 
 - **Correlation ID:** middleware reads `X-Correlation-ID` or generates one, adds it to the logging scope and exposes it through `ICorrelationContext`; `IAuditLogService` stamps it, with the acting user, on every audit entry in that request (decisions.md A14).
 - Logging uses the built-in `ILogger` console provider with scopes on, so every line carries the correlation id (decisions.md A16). App Service collects the console output.
 
-### 4.10 Idempotency-Key header _(Phase 3)_
+### 4.10 Idempotency-Key header
 
-An action filter on POST endpoints stores `(OrganizationEntityId, Key, RequestHash, StatusCode, ResponseBody)` in `IdempotentRequests`.
-- A repeat with the same key and the same body returns the stored response.
-- The same key with a different body returns 422.
+Spec 10: "All write operations are idempotent where an Idempotency-Key header is provided." A client that times out can send the same request again with the same key and be sure it runs at most once (decisions.md B26).
+
+- **Where.** `IdempotencyFilter`, an MVC resource filter registered for every controller. It acts on POST, PUT, PATCH and DELETE when the header is present; without the header nothing changes. `POST /api/auth/token` changes no state and opts out with `[SkipIdempotency]`. A resource filter runs after authorization (the key belongs to the signed-in user) and before model binding (it can read the body first, and a repeat never reaches the action).
+- **Key.** 1 to 200 printable ASCII characters (a UUID is the usual choice); anything else is a 422 under the `Idempotency-Key` field. Keys are scoped per organisation **and user**, so one user is never served another's response.
+- **Same request?** A SHA-256 fingerprint of method, path, query and body. A multipart upload is hashed field by field and file by file, because the browser picks a new boundary every time it sends a form.
+- **Three phases**, each a short transaction of `IIdempotencyStore` (Persistence `IdempotencyStore`) in its own DI scope and DbContext, separate from the command's Unit of Work:
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant F as IdempotencyFilter
+    participant S as IdempotencyStore
+    participant A as Controller → MediatR → Unit of Work
+    C->>F: POST + Idempotency-Key: k
+    F->>S: BeginAsync(k, hash)
+    S->>S: INSERT IdempotentRequests (InProgress); unique index (tenant, user, key) WHERE IsDeleted = 0
+    alt key already Completed, same hash
+        S-->>F: Replay(stored response)
+        F-->>C: stored status and body, Idempotent-Replayed: true
+    else key InProgress, same hash
+        F-->>C: 409
+    else same key, different hash
+        F-->>C: 422
+    else row inserted (this request won)
+        F->>A: run the action (its own transaction)
+        A-->>F: response, written to a buffer
+        alt 2xx
+            F->>S: CompleteAsync (store status, content type, Location, body)
+        else 4xx, 5xx or exception
+            F->>S: ReleaseAsync (soft delete; the key is free again)
+        end
+        F-->>C: the response
+    end
+```
+
+- **Why the INSERT and not a read decides.** Two identical requests can both read "no row" at the same moment; under RCSI readers don't even wait for writers. Only one INSERT can pass the unique index; the loser gets SQL error 2601, reads the winner's row and answers 409 or replays it. The read before the insert only saves an exception on ordinary repeats.
+- **Why a separate DbContext.** The request's scoped context belongs to the command: on a transient failure the Unit of Work clears its change tracker and runs again (decisions.md A22), which would drop a row added there, and the row would otherwise commit or roll back with the command. A DbContext is also not safe for two operations at once.
+- **Why not one transaction around the whole request.** It would hold the row lock for the whole request, and EF Core's retrying execution strategy can't wrap a transaction the caller opened. The price is a small gap: if the process stops after the command commits but before the response is stored, the row stays InProgress and the key answers 409 for good. The command is never run twice; the client checks the claim and uses a new key (decisions.md B26).
+- **Release after any failure.** Only 2xx responses are stored. After a 422 the client can correct the body and send it again with the same key. `ReleaseAsync` and `CompleteAsync` ignore the request's cancellation token, so a client that hangs up can't leave a key claimed.
+- **Swagger** shows the optional header on every write endpoint (`IdempotencyKeyOperationFilter`), so reviewers can try a repeat from the browser.
+- **Retention.** Rows are kept; there is no expiry or clean-up job yet.
 
 ### 4.11 Background jobs (Hangfire)
 
@@ -452,11 +490,31 @@ An action filter on POST endpoints stores `(OrganizationEntityId, Key, RequestHa
 - **Dashboard.** `/hangfire`, Managers only (4.8). A browser can't send a Bearer header when it opens a page, so the dashboard also accepts the token once as `?access_token=…` and keeps it in an HttpOnly, SameSite=Strict cookie limited to `/hangfire`; the token is validated like any Bearer token.
 - **Tests.** The integration tests turn the server off (`Hangfire:ServerEnabled = false`), so jobs stay in the queue. Each test reads the queue, runs the job itself in its own scope, and checks the database: queued only after approval, posted once even with 5 parallel runs, failure after the last retry, retry from the API, recovery, SLA boundaries and the 24-hour rule.
 
+### 4.12 Concurrency: where two requests meet
+
+Many requests run at once in the API process, and the Hangfire workers run alongside them. These are the places where they can collide, and what keeps the data right. Each one has a test that runs the collision in parallel.
+
+| Collision | What stops it | Kind | Test |
+| --- | --- | --- | --- |
+| Two intakes need a claim number at the same time | `MERGE ... WITH (HOLDLOCK)` on `ClaimNumberSequences`: the first holds a key-range lock until its transaction ends, the second waits and gets the next number; a rollback undoes the increment (4.4) | Pessimistic lock | `Create_ParallelRequests_GetDistinctConsecutiveNumbers` |
+| Two approvers approve the same pending transaction | `RowVer` on `ClaimReserveComponents`: the second save finds a changed row version and gets 409 (`DbUpdateConcurrencyException`), or, if it loaded after the first commit, the domain refuses (422) | Optimistic concurrency | `Approve_TwoApproversAtOnce_ExactlyOneApproves` |
+| A reserve change and a close on the same claim | Every reserve change "touches" the claim (`ReserveVersion`), so the claim's `RowVer` changes and one of the two saves fails (decisions.md T1) | Optimistic concurrency | Domain and status tests |
+| Two GL job runs for the same posting (Hangfire is at-least-once: a retry, the recovery job, a worker that died after finishing) | The first write is `UPDATE ... WHERE PostingStatus = 'Pending'`; only one run changes a row, and only that run writes the audit entry (4.5) | Atomic conditional write | `ExecuteAsync_ParallelRuns_PostOnce` |
+| Two identical requests with one Idempotency-Key | Unique filtered index on `IdempotentRequests`; one INSERT wins (4.10) | Unique constraint | `CreateClaim_ParallelRequestsWithSameKey_CreateExactlyOneClaim` |
+| The SLA job runs twice in one window | At most one entry per claim per 24 hours, checked again per claim inside the write; Hangfire's recurring jobs don't overlap (4.6) | Re-check inside the write | SLA job tests |
+
+Ground rules behind the table:
+- **Check-then-act is a race.** "Read, decide, write" lets two requests both decide on the same stale read. Each guard above makes the decision part of the write itself (a lock, a row version, a `WHERE`, a unique index), so the database settles it.
+- **RCSI** (`READ_COMMITTED_SNAPSHOT`, its own migration) lets readers see the last committed version without shared locks, so list and detail queries never wait for writers and writers never wait for readers. It does not stop two writers: that is what the row versions and locks are for.
+- **async is not threads.** While a request awaits SQL Server, it holds no thread; the thread goes back to the pool. Concurrency comes from many requests in flight, not from blocked threads, which is why these races happen even on the single small App Service instance.
+- **One DbContext per scope, one operation at a time.** A request has one scoped `ClaimsDbContext`; code never runs two queries on it at once (no `Task.WhenAll` over one context). That is why `ValidationBehaviour` runs a request's validators one after another (ai-corrections.md #17). Work that needs its own transaction (the idempotency store, background jobs) gets its own scope.
+- **Short transactions.** One command is one transaction (4.2); nothing waits on a user or on HTTP while holding locks. Jobs are queued after the commit so they never see uncommitted data (4.5).
+
 ---
 
 ## 5. API surface
 
-Routes as in spec section 10 and assessment 3.3. JSON enums are sent and read as names (`"Draft"`, `"Claimant"`). `POST /api/claims` takes the whole intake in one body and returns 201 with the claim detail (decisions.md A25). `PUT /api/claims/{id}/status` takes the spec's `{ targetStatus, reason? }` plus `confirmOpenReserves` for CC-04, and returns 204 (decisions.md B16). `POST /api/claims/{id}/reserves` takes the spec's `{ component, amount, changeReason, transactionType }` (Add when the type is left out, no amount for a Reverse) and, like the adjust `PUT`, returns 201 with `{ transaction, warnings }`; approve, reject, retract and retry-posting return 200 with the transaction; the FNOL body takes an optional `initialReserve: { component, amount }` (decisions.md B22). **Additions** (needed by spec rules, marked in Swagger):
+Routes as in spec section 10 and assessment 3.3. JSON enums are sent and read as names (`"Draft"`, `"Claimant"`). Every write endpoint honours an optional `Idempotency-Key` header (4.10). `GET /api/claims/{id}/audit` pages through the claim's audit log, newest first (decisions.md B27). `POST /api/claims` takes the whole intake in one body and returns 201 with the claim detail (decisions.md A25). `PUT /api/claims/{id}/status` takes the spec's `{ targetStatus, reason? }` plus `confirmOpenReserves` for CC-04, and returns 204 (decisions.md B16). `POST /api/claims/{id}/reserves` takes the spec's `{ component, amount, changeReason, transactionType }` (Add when the type is left out, no amount for a Reverse) and, like the adjust `PUT`, returns 201 with `{ transaction, warnings }`; approve, reject, retract and retry-posting return 200 with the transaction; the FNOL body takes an optional `initialReserve: { component, amount }` (decisions.md B22). **Additions** (needed by spec rules, marked in Swagger):
 
 | Route | Why |
 | --- | --- |
@@ -526,6 +584,7 @@ Everything except the database stays inside Azure's free tiers (the author's acc
 | Domain events dispatched inside the transaction, jobs after commit | Full transactional outbox | Atomic audit log; a recovery job plus idempotency covers the post-commit gap at a fraction of the outbox's complexity. |
 | Counter table for claim numbers | SQL `SEQUENCE` | No gaps; scoped per organisation and year. |
 | Conditional update for GL idempotency | Check status, then write | No race window. |
+| Idempotency-Key claimed by a unique-index INSERT, stored in its own transactions | Check for the key first; or one transaction around the whole request | The INSERT can't race; separate transactions survive the Unit of Work's retry and hold no lock during the request. Cost: a crash between commit and storing the response leaves the key answering 409 (decisions.md B26). |
 | SLA breach derived, not stored | Stored flag | Writing a flag would reset the clock it measures. |
 | Result pattern for rule violations (`Result`, `Result<T>`, `Error` with `ErrorType`) | Exceptions mapped to 422 | Failures show in method signatures and can't be silently ignored; several errors can be returned at once (BR-ST-03); no exceptions as control flow. Cost: every caller checks `IsFailure` (decisions.md A7). |
 | Shadow properties for cross-cutting columns | Base-class properties | Keeps the domain clean; demonstrates EF features the assessment checks. |

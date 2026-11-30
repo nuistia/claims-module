@@ -1,3 +1,4 @@
+using ClaimsModule.API.Idempotency;
 using ClaimsModule.Application.Auth;
 using ClaimsModule.Application.Auth.GetAccessToken;
 using ClaimsModule.Application.Auth.GetCurrentUser;
@@ -19,6 +20,7 @@ public sealed class AuthController : ApiControllerBase
     /// <summary>Returns a signed JWT for a seeded user. Dev/test only: there is no password.</summary>
     [HttpPost("token")]
     [AllowAnonymous]
+    [SkipIdempotency]
     [ProducesResponseType<AccessTokenDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> GetToken(GetAccessTokenRequest request, CancellationToken cancellationToken)

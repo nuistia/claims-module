@@ -221,6 +221,26 @@ public class CreateClaimTests
 
     #endregion
 
+    #region Concurrency tests
+
+    // BR-C-04: numbers are generated atomically. Parallel intakes each get their own number, and together they use
+    // a run of consecutive numbers with no gap and no duplicate (the MERGE ... WITH (HOLDLOCK) counter).
+    [Fact]
+    public async Task Create_ParallelRequests_GetDistinctConsecutiveNumbers()
+    {
+        const int parallelRequests = 5;
+        using var client = await _factory.CreateClient().SignInAsAsync("handler");
+
+        var claims = await Task.WhenAll(Enumerable.Range(0, parallelRequests)
+            .Select(_ => client.CreateClaimAsync(ClaimRequests.ValidBody(policyId: null))));
+
+        var sequences = claims.Select(Sequence).Order().ToList();
+        Assert.Equal(parallelRequests, sequences.Distinct().Count());
+        Assert.Equal(parallelRequests - 1, sequences[^1] - sequences[0]);
+    }
+
+    #endregion
+
     private static void ApplyCase(Dictionary<string, object?> body, string caseName)
     {
         var parties = (Dictionary<string, object?>[])body["parties"]!;

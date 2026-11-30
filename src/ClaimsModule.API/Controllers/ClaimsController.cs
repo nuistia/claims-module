@@ -2,6 +2,7 @@ using ClaimsModule.Application.Claims.AcknowledgeValidationIssue;
 using ClaimsModule.Application.Claims.AddParty;
 using ClaimsModule.Application.Claims.ChangeStatus;
 using ClaimsModule.Application.Claims.CreateClaim;
+using ClaimsModule.Application.Claims.GetClaimAuditLog;
 using ClaimsModule.Application.Claims.GetClaimDetail;
 using ClaimsModule.Application.Claims.LinkPolicy;
 using ClaimsModule.Application.Claims.ListClaims;
@@ -61,6 +62,15 @@ public sealed class ClaimsController : ApiControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken) =>
         OkOrProblem(await Sender.Send(new GetClaimDetailQuery(id), cancellationToken));
+
+    /// <summary>One page of the claim's audit log, newest first. The log is append-only: there is no edit or delete.</summary>
+    [HttpGet("{id:guid}/audit")]
+    [ProducesResponseType<PagedResult<AuditEntryDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> GetAuditLog(
+        Guid id, int page = 1, int pageSize = PagingLimits.DefaultPageSize, CancellationToken cancellationToken = default) =>
+        OkOrProblem(await Sender.Send(new GetClaimAuditLogQuery(id, page, pageSize), cancellationToken));
 
     /// <summary>Runs the intake checks again and returns all of the claim's validation issues.</summary>
     [HttpPost("{id:guid}/validate")]

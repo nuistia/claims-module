@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using ClaimsModule.API.Auth;
 using ClaimsModule.API.Correlation;
 using ClaimsModule.API.Errors;
+using ClaimsModule.API.Idempotency;
 using ClaimsModule.Application;
 using ClaimsModule.Infrastructure;
 using ClaimsModule.Infrastructure.Storage;
@@ -23,7 +24,9 @@ builder.Services
 
 builder.Services.AddClaimsAuthentication();
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(options =>
+        // Write requests with an Idempotency-Key header are safe to repeat (decisions.md B26).
+        options.Filters.Add<IdempotencyFilter>())
     // Enums travel as names ("Open", "Claimant"), so the API and the Angular client read the same values.
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
     .ConfigureApiBehaviorOptions(options =>
@@ -44,6 +47,7 @@ builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo { Title = "ClaimsModule API", Version = "v1" });
     options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, "ClaimsModule.API.xml"));
+    options.OperationFilter<IdempotencyKeyOperationFilter>();
 
     var bearer = new OpenApiSecurityScheme
     {

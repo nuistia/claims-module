@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ClaimsModule.Application.Common;
 using ClaimsModule.IntegrationTests.Infrastructure;
 using ClaimsModule.Domain.Reserves.Enums;
 using ClaimsModule.Persistence;
@@ -217,6 +218,74 @@ public class ClaimQueriesTests
         using var client = await _factory.CreateClient().SignInAsAsync("handler");
 
         using var response = await client.GetAsync($"/api/claims/{Guid.NewGuid()}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    #endregion
+
+    #region GetAuditLog tests
+
+    // Spec 10.1 and 11.3 tab 5: the whole log, newest first, page by page.
+    [Fact]
+    public async Task GetAuditLog_ExistingClaim_ReturnsNewestFirstWithTotalCount()
+    {
+        using var client = await _factory.CreateClient().SignInAsAsync("handler");
+        var id = (await client.CreateClaimAsync(ClaimRequests.ValidBody(null))).GetProperty("id").GetGuid();
+        using var added = await client.PostAsJsonAsync($"/api/claims/{id}/parties", new
+        {
+            role = "Witness", type = "Person", firstName = "Bo", lastName = "Kim",
+        });
+
+        var page = await client.GetFromJsonAsync<JsonElement>($"/api/claims/{id}/audit");
+
+        var types = page.GetProperty("items").EnumerateArray().Select(e => e.GetProperty("eventType").GetString()).ToList();
+        Assert.Equal("PARTY_ADDED", types[0]);
+        Assert.Contains("CLAIM_CREATED", types);
+        Assert.Equal(types.Count, page.GetProperty("totalCount").GetInt32());
+        var times = page.GetProperty("items").EnumerateArray().Select(e => e.GetProperty("createdAt").GetDateTimeOffset()).ToList();
+        Assert.Equal(times.OrderByDescending(t => t), times);
+    }
+
+    [Fact]
+    public async Task GetAuditLog_PageSizeOne_ReturnsOneEntryPerPage()
+    {
+        using var client = await _factory.CreateClient().SignInAsAsync("handler");
+        var id = (await client.CreateClaimAsync(ClaimRequests.ValidBody(null))).GetProperty("id").GetGuid();
+
+        var first = await client.GetFromJsonAsync<JsonElement>($"/api/claims/{id}/audit?page=1&pageSize=1");
+        var second = await client.GetFromJsonAsync<JsonElement>($"/api/claims/{id}/audit?page=2&pageSize=1");
+
+        Assert.Equal(1, first.GetProperty("items").GetArrayLength());
+        Assert.True(first.GetProperty("totalCount").GetInt32() >= 2);
+        Assert.NotEqual(
+            first.GetProperty("items")[0].GetProperty("id").GetGuid(),
+            second.GetProperty("items")[0].GetProperty("id").GetGuid());
+    }
+
+    // Boundary values of the page size: 1 and 100 work, 0 and 101 don't; page 0 doesn't.
+    [Theory]
+    [InlineData(1, 1, HttpStatusCode.OK)]
+    [InlineData(1, PagingLimits.MaxPageSize, HttpStatusCode.OK)]
+    [InlineData(1, 0, HttpStatusCode.UnprocessableEntity)]
+    [InlineData(1, PagingLimits.MaxPageSize + 1, HttpStatusCode.UnprocessableEntity)]
+    [InlineData(0, 1, HttpStatusCode.UnprocessableEntity)]
+    public async Task GetAuditLog_Paging_ValidatesLimits(int page, int pageSize, HttpStatusCode expected)
+    {
+        using var client = await _factory.CreateClient().SignInAsAsync("handler");
+        var id = (await client.CreateClaimAsync(ClaimRequests.ValidBody(null))).GetProperty("id").GetGuid();
+
+        using var response = await client.GetAsync($"/api/claims/{id}/audit?page={page}&pageSize={pageSize}");
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetAuditLog_UnknownClaim_Returns404()
+    {
+        using var client = await _factory.CreateClient().SignInAsAsync("handler");
+
+        using var response = await client.GetAsync($"/api/claims/{Guid.NewGuid()}/audit");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

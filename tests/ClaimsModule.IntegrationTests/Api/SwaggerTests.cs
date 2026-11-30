@@ -29,5 +29,25 @@ public class SwaggerTests
         Assert.True(body.GetProperty("components").GetProperty("securitySchemes").TryGetProperty("Bearer", out _));
     }
 
+    // Decisions.md B26: write endpoints show the optional Idempotency-Key header; reads and sign-in don't.
+    [Fact]
+    public async Task SwaggerDocument_WriteEndpoints_ShowOptionalIdempotencyKeyHeader()
+    {
+        using var client = _factory.CreateClient();
+
+        var paths = (await (await client.GetAsync("/swagger/v1/swagger.json")).ReadJsonAsync()).GetProperty("paths");
+
+        Assert.True(HasIdempotencyHeader(paths.GetProperty("/api/claims").GetProperty("post")));
+        Assert.False(HasIdempotencyHeader(paths.GetProperty("/api/claims").GetProperty("get")));
+        Assert.False(HasIdempotencyHeader(paths.GetProperty("/api/auth/token").GetProperty("post")));
+    }
+
     #endregion
+
+    private static bool HasIdempotencyHeader(System.Text.Json.JsonElement operation) =>
+        operation.TryGetProperty("parameters", out var parameters)
+        && parameters.EnumerateArray().Any(p =>
+            p.GetProperty("name").GetString() == "Idempotency-Key"
+            && p.GetProperty("in").GetString() == "header"
+            && !(p.TryGetProperty("required", out var required) && required.GetBoolean()));
 }

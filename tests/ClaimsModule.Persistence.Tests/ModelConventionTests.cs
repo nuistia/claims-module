@@ -20,7 +20,7 @@ public sealed class ModelConventionTests
         [
             "AppUsers", "CauseOfLossCodes", "ClaimAuditLog", "ClaimDocuments", "ClaimNumberSequences", "ClaimParties",
             "ClaimReserveComponents", "ClaimRiskObjects", "ClaimStatusTransitions", "ClaimValidationIssues", "Claims",
-            "LossEvents", "Policies", "ReserveHistory",
+            "IdempotentRequests", "LossEvents", "Policies", "ReserveHistory",
         ];
 
         var tables = Model.GetEntityTypes().Select(e => e.GetTableName()).Order(StringComparer.Ordinal).ToArray();
@@ -139,6 +139,17 @@ public sealed class ModelConventionTests
         Assert.Contains(
             entityType.GetIndexes(),
             index => index.IsUnique && string.Join(",", index.Properties.Select(p => p.Name)) == properties);
+    }
+
+    // Decisions.md B26: one live row per key and user in an organisation; a released (soft-deleted) key can be used again.
+    [Fact]
+    public void IdempotentRequests_KeyIsUniquePerOrganizationAndUserAmongLiveRows()
+    {
+        var entityType = Model.GetEntityTypes().Single(e => e.GetTableName() == "IdempotentRequests");
+
+        var index = Assert.Single(entityType.GetIndexes(), i => i.IsUnique);
+        Assert.Equal(["OrganizationEntityId", "UserId", "IdempotencyKey"], index.Properties.Select(p => p.Name));
+        Assert.Equal("[IsDeleted] = 0", index.GetFilter());
     }
 
     // Decisions.md T5: EF Core must know about the trigger so it doesn't use OUTPUT on the audit log.
