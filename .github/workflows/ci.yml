@@ -21,7 +21,7 @@ jobs:
   build-and-test:
     name: Build and test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Check out
@@ -48,8 +48,6 @@ jobs:
       - name: Build
         run: dotnet build ClaimsModule.sln --configuration Release --no-restore
 
-      # The integration test project is still an empty placeholder,
-      # so only the projects that contain tests are run.
       - name: Domain tests
         run: dotnet test tests/ClaimsModule.Domain.Tests --configuration Release --no-build
 
@@ -58,3 +56,7 @@ jobs:
 
       - name: Application tests
         run: dotnet test tests/ClaimsModule.Application.Tests --configuration Release --no-build
+
+      # Starts a throwaway SQL Server 2022 container through Testcontainers; Docker is preinstalled on the runner.
+      - name: Integration tests
+        run: dotnet test tests/ClaimsModule.IntegrationTests --configuration Release --no-build
