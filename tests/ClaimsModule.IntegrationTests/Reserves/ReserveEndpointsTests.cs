@@ -624,6 +624,40 @@ public class ReserveEndpointsTests
 
     #endregion
 
+    #region Concurrency tests
+
+    // Optimistic concurrency (RowVer on ClaimReserveComponents): a Supervisor and a Manager approve the same pending
+    // transaction at the same moment. Exactly one approval wins; the other gets 409 (its save found a changed RowVer)
+    // or 422 (it loaded the transaction after the winner committed). The amount counts once in the balance.
+    [Fact]
+    public async Task Approve_TwoApproversAtOnce_ExactlyOneApproves()
+    {
+        using var handler = await SignInAsync("handler");
+        using var supervisor = await SignInAsync("supervisor");
+        using var manager = await SignInAsync("manager");
+        var claimId = await CreateClaimWithPolicyAsync(handler);
+        var transactionId = await TransactionIdAsync(await SubmitAsync(handler, claimId, "Indemnity", 50_000m));
+
+        var responses = await Task.WhenAll(ApproveAsync(supervisor, claimId, transactionId), ApproveAsync(manager, claimId, transactionId));
+
+        try
+        {
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+            Assert.Single(responses, r => r.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity);
+            Assert.Equal(50_000m, Component(await ReservesAsync(handler, claimId), "Indemnity").GetProperty("currentAmount").GetDecimal());
+            Assert.Single(AuditEntries(await DetailAsync(handler, claimId)), e => e.Type == "RESERVE_APPROVED");
+        }
+        finally
+        {
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
+    }
+
+    #endregion
+
     private Task<HttpClient> SignInAsync(string userName) => _factory.CreateClient().SignInAsAsync(userName);
 
     private static async Task<Guid> CreateClaimWithPolicyAsync(HttpClient client)

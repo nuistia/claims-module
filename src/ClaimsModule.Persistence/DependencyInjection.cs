@@ -1,10 +1,12 @@
 using ClaimsModule.Application.Abstractions.Audit;
 using ClaimsModule.Application.Abstractions.BackgroundJobs;
+using ClaimsModule.Application.Abstractions.Idempotency;
 using ClaimsModule.Application.Abstractions.Identity;
 using ClaimsModule.Application.Abstractions.Persistence;
 using ClaimsModule.Persistence.Audit;
 using ClaimsModule.Persistence.BackgroundJobs;
 using ClaimsModule.Persistence.ClaimNumbers;
+using ClaimsModule.Persistence.Idempotency;
 using ClaimsModule.Persistence.Identity;
 using ClaimsModule.Persistence.Interceptors;
 using ClaimsModule.Persistence.Repositories;
@@ -22,7 +24,7 @@ public static class DependencyInjection
 
     /// <summary>
     /// Registers the DbContext, its read-only view, the Unit of Work, repositories, claim-number generator, audit log service,
-    /// user directory and the background jobs' cross-tenant scans.
+    /// user directory, the background jobs' cross-tenant scans and the Idempotency-Key store.
     /// <c>ICurrentUser</c> is registered by Infrastructure, <c>ICorrelationContext</c> by the API and MediatR's
     /// <c>IPublisher</c> by Application.
     /// </summary>
@@ -49,6 +51,7 @@ public static class DependencyInjection
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IReadDbContext, ReadDbContext>();
         services.AddScoped<IJobScanReader, JobScanReader>();
+        services.AddScoped<IIdempotencyStore, IdempotencyStore>();
 
         return services;
     }

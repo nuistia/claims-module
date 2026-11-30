@@ -8,6 +8,7 @@ using ClaimsModule.Domain.ReferenceData;
 using ClaimsModule.Domain.Reserves;
 using ClaimsModule.Domain.Users;
 using ClaimsModule.Persistence.ClaimNumbers;
+using ClaimsModule.Persistence.Idempotency;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClaimsModule.Persistence;
@@ -45,6 +46,8 @@ public sealed class ClaimsDbContext : DbContext
     public DbSet<ClaimStatusTransition> ClaimStatusTransitions => Set<ClaimStatusTransition>();
 
     internal DbSet<ClaimNumberSequence> ClaimNumberSequences => Set<ClaimNumberSequence>();
+
+    internal DbSet<IdempotentRequest> IdempotentRequests => Set<IdempotentRequest>();
 
     /// <summary>
     /// Read by the global query filters. EF Core evaluates it per context instance, so each request
