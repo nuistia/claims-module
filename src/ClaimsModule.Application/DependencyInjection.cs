@@ -1,5 +1,6 @@
 using ClaimsModule.Application.Abstractions.Persistence;
 using ClaimsModule.Application.Behaviours;
+using ClaimsModule.Application.Documents;
 using ClaimsModule.Application.Reserves.GlPosting;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,9 @@ public static class DependencyInjection
 
         // Runs after the Unit of Work commits (ARCHITECTURE.md, section 4.2).
         services.AddScoped<IPostCommitHandler, EnqueueGlPostingAfterCommit>();
+
+        // The uploader's name and download link for document responses.
+        services.AddScoped<DocumentLinks>();
 
         services.AddValidatorsFromAssembly(assembly, includeInternalTypes: true);
 

@@ -4,6 +4,7 @@ using ClaimsModule.Infrastructure.BackgroundJobs;
 using ClaimsModule.Infrastructure.Correlation;
 using ClaimsModule.Infrastructure.Identity;
 using ClaimsModule.Infrastructure.Reserves;
+using ClaimsModule.Infrastructure.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -15,7 +16,7 @@ public static class DependencyInjection
 {
     /// <summary>
     /// Registers the clock, the current user (from the JWT, or the tenant of a background job), the correlation context,
-    /// the token issuer, the reserve authority limits and Hangfire with its jobs. The
+    /// the token issuer, the reserve authority limits, document storage and Hangfire with its jobs. The
     /// options are checked when the app starts, so a missing or short signing key or badly ordered limits fail fast
     /// instead of on the first request.
     /// </summary>
@@ -41,6 +42,7 @@ public static class DependencyInjection
         services.AddScoped<ICorrelationContext>(sp => sp.GetRequiredService<CorrelationContext>());
         services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
 
+        services.AddDocumentStorage(configuration);
         services.AddBackgroundJobs(configuration);
 
         return services;

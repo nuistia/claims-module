@@ -98,7 +98,13 @@ public sealed class Claim : AggregateRoot
     public bool HasActiveClaimant => _parties.Exists(p => p.IsActive && p.PartyRole == PartyRole.Claimant);
 
     /// <summary>Closed and Withdrawn claims can't be edited (decisions.md B14).</summary>
-    public bool IsLocked => Status is ClaimStatus.Closed or ClaimStatus.Withdrawn;
+    public bool IsLocked => IsLockedStatus(Status);
+
+    /// <summary>
+    /// Whether a claim in this status is locked (decisions.md B14). For callers that read only the status, such as a
+    /// document upload, which doesn't load the claim.
+    /// </summary>
+    public static bool IsLockedStatus(ClaimStatus status) => status is ClaimStatus.Closed or ClaimStatus.Withdrawn;
 
     /// <summary>The statuses this claim may move to next (spec 4.2). Reopened stands for the whole reopen.</summary>
     public IReadOnlyList<ClaimStatus> ValidNextStatuses => ClaimStatusTransitionRules.NextStatuses(Status);

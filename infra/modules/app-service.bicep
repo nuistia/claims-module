@@ -54,11 +54,12 @@ resource api 'Microsoft.Web/sites@2023-12-01' = {
           value: 'Server=tcp:${sqlServerFqdn},1433;Database=${sqlDatabaseName};Authentication=Active Directory Managed Identity;Encrypt=True;TrustServerCertificate=False;Connect Timeout=60'
         }
         {
-          name: 'Storage__Provider'
+          // Spec 13's setting name; documents go to Blob storage, reached with the managed identity.
+          name: 'StorageProvider'
           value: 'AzureBlob'
         }
         {
-          name: 'Storage__AzureBlob__ServiceUri'
+          name: 'AzureBlobStorage__ServiceUri'
           value: blobServiceUri
         }
         {
