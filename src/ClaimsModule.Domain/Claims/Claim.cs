@@ -3,6 +3,7 @@ using ClaimsModule.Domain.Claims.Events;
 using ClaimsModule.Domain.Common;
 using ClaimsModule.Domain.Common.Results;
 using ClaimsModule.Domain.ReferenceData;
+using ClaimsModule.Domain.Users.Enums;
 
 namespace ClaimsModule.Domain.Claims;
 
@@ -12,7 +13,7 @@ namespace ClaimsModule.Domain.Claims;
 /// </summary>
 /// <remarks>
 /// Reserves (<see cref="Reserves.ReserveComponent"/>) and documents are separate aggregates that point here by
-/// <see cref="Entity.Id"/>. The reserve limit override is added with its command. A Closed or Withdrawn claim is locked:
+/// <see cref="Entity.Id"/>. A Closed or Withdrawn claim is locked:
 /// it can only be reopened (Closed), not edited.
 /// </remarks>
 public sealed class Claim : AggregateRoot
@@ -285,6 +286,33 @@ public sealed class Claim : AggregateRoot
     /// transaction as the reserve change, so the claim's row version moves with it.
     /// </summary>
     public void RecordReserveChange() => ReserveVersion++;
+
+    /// <summary>
+    /// A Manager allows this claim's approved reserves to total more than $10M (BR-R-05). Setting it again changes
+    /// nothing. The flag can't be cleared.
+    /// </summary>
+    public Result SetReserveLimitOverride(Guid userId, UserRole role, DateTimeOffset now)
+    {
+        if (role < UserRole.Manager)
+        {
+            return ClaimErrors.ReserveLimitOverrideRoleNotAllowed;
+        }
+
+        if (IsLocked)
+        {
+            return ClaimErrors.Locked;
+        }
+
+        if (ReserveLimitOverride)
+        {
+            return Result.Success();
+        }
+
+        ReserveLimitOverride = true;
+        RecordReserveChange();
+        RaiseDomainEvent(new ReserveLimitOverrideSet(Id, userId, now));
+        return Result.Success();
+    }
 
     /// <summary>
     /// Moves the claim to <paramref name="targetStatus"/> along the state machine (spec 4.2, BR-ST-01). Every failed

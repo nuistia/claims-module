@@ -54,6 +54,10 @@ public static class ClaimErrors
             .ForField("TargetStatus");
     }
 
+    /// <summary>BR-R-05: only a Manager may set the reserve limit override.</summary>
+    public static readonly Error ReserveLimitOverrideRoleNotAllowed = Error.Forbidden(
+        "Claim.ReserveLimitOverride.RoleNotAllowed", "Only a Manager can set the reserve limit override.");
+
     public static readonly Error TransitionRoleNotAllowed = Error.Forbidden(
         "Claim.Status.RoleNotAllowed", "Your role is not allowed to make this status change.");
 

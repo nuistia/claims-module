@@ -102,6 +102,9 @@ public sealed class ReserveTransaction : Entity
     /// <summary>True when the transaction counts towards the balance.</summary>
     public bool IsApproved => ApprovalStatus is ApprovalStatus.AutoApproved or ApprovalStatus.Approved;
 
+    /// <summary>True while the transaction waits for approval; only then can it be approved, rejected or retracted.</summary>
+    public bool IsPending => ApprovalStatus == ApprovalStatus.PendingApproval;
+
     internal static ReserveTransaction Create(
         Guid reserveComponentId,
         Guid claimId,
@@ -125,5 +128,45 @@ public sealed class ReserveTransaction : Entity
             requiredAuthority,
             submittedByUserId,
             submittedAt);
+    }
+
+    /// <summary>Approves the transaction on submission (within the auto-approval limit) and queues it for posting.</summary>
+    internal void AutoApprove(decimal previousBalance, DateTimeOffset now)
+    {
+        ApprovalStatus = ApprovalStatus.AutoApproved;
+        ApprovedAt = now;
+        SetBalancesAndQueuePosting(previousBalance);
+    }
+
+    /// <summary>Approves a pending transaction and queues it for posting. The balances are those at approval time.</summary>
+    internal void Approve(Guid approverUserId, decimal previousBalance, DateTimeOffset now)
+    {
+        ApprovalStatus = ApprovalStatus.Approved;
+        ApprovedByUserId = approverUserId;
+        ApprovedAt = now;
+        SetBalancesAndQueuePosting(previousBalance);
+    }
+
+    /// <summary>Rejects a pending transaction. It stays in the history with its reason (BR-R-04).</summary>
+    internal void Reject(Guid rejectedByUserId, string reason, DateTimeOffset now)
+    {
+        ApprovalStatus = ApprovalStatus.Rejected;
+        RejectedByUserId = rejectedByUserId;
+        RejectedAt = now;
+        RejectionReason = reason;
+    }
+
+    /// <summary>The submitter retracted the pending transaction (spec 6.4).</summary>
+    internal void Cancel(DateTimeOffset now)
+    {
+        ApprovalStatus = ApprovalStatus.Cancelled;
+        CancelledAt = now;
+    }
+
+    private void SetBalancesAndQueuePosting(decimal previousBalance)
+    {
+        PreviousBalance = previousBalance;
+        NewBalance = previousBalance + Amount;
+        PostingStatus = PostingStatus.Pending;
     }
 }
