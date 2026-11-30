@@ -128,9 +128,10 @@ Rules:
 - CI: `.github/workflows/ci.yml` runs restore, a Release build with warnings as errors, and the Domain, Persistence, Application and Integration tests on every pull request and push to `dev` and `main`. A new test project must be added to the workflow.
 - Domain tests: `dotnet test tests/ClaimsModule.Domain.Tests`
 - Persistence model tests (no database needed): `dotnet test tests/ClaimsModule.Persistence.Tests`
-- Application tests (pipeline behaviours, audit handlers): `dotnet test tests/ClaimsModule.Application.Tests`
+- Application tests (pipeline behaviours, audit handlers, validators, AutoMapper configuration): `dotnet test tests/ClaimsModule.Application.Tests`
 - Integration tests (API over HTTP against a throwaway SQL Server container, needs Docker running): `dotnet test tests/ClaimsModule.IntegrationTests`
 - All tests: `dotnet test ClaimsModule.sln`
+- AutoMapper licence key (optional, only a warning without it): `dotnet user-secrets set "AutoMapper:LicenseKey" "<key>" --project src/ClaimsModule.API`
 - JWT signing key for local runs: `dotnet user-secrets set "Jwt:SigningKey" "<at least 32 characters>" --project src/ClaimsModule.API`
 - Run the API: `dotnet run --project src/ClaimsModule.API` (Swagger at http://localhost:5080/swagger)
 - Local database: `docker compose up -d` (SQL Server 2022 on port 1433; sa password in the git-ignored `.env`, template in `.env.example`)

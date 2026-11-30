@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="9.0.9" />
+    <!-- Lifts JwtBearer's IdentityModel packages to 8.14.0, the version AutoMapper 15 brings in, so they all match. -->
+    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.14.0" />
     <!-- Design-time only: lets `dotnet ef` use the API as the startup project. Not shipped with the app. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.9">
       <PrivateAssets>all</PrivateAssets>

@@ -272,14 +272,14 @@ sequenceDiagram
 
 - **Requests** implement `ICommand`, `ICommand<T>` or `IQuery<T>` (Application `Messaging`), so every handler returns a `Result` or `Result<T>` and the pipeline behaviours can rely on that. MediatR runs `LoggingBehaviour` (request name, duration, error codes), then `ValidationBehaviour`, then the handler.
 - **Commands** load aggregates through repositories, call domain methods, and save through `IUnitOfWork`. They return a small result DTO.
-- **Queries** never touch repositories or the Unit of Work. They read through `IReadDbContext` (`AsNoTracking` `IQueryable<T>`) and use AutoMapper `ProjectTo<TDto>` to produce SQL-side projections. This is the "read side" of CQRS without the cost of a separate read store.
+- **Queries** never touch repositories or the Unit of Work. They read through `IReadDbContext` (`AsNoTracking` `IQueryable<T>`) and use AutoMapper `ProjectTo<TDto>` to produce SQL-side projections. This is the "read side" of CQRS without the cost of a separate read store. Values from other tables (cause of loss name, handler name, total reserves) and the derived SLA flag are filled after the page is read, with one small query each (decisions.md A23, A24). Enum columns hold names, so a query that must sort by an enum's order sorts in memory.
 - **Validation has two layers.** FluentValidation checks input shape and reference data on the command; for example BR-C-05 uses an async validator that checks the cause of loss code exists and is active. `ValidationBehaviour` runs every validator of the request, collects all failures at once and returns them as `Validation` errors tied to their field (decisions.md A12). Only rules with `Severity.Error` block; spec 8's Warning rules are recorded by the handler as validation issues on the claim (A13). Aggregates enforce state rules and return a failed `Result` with an `Error` (for example `ClaimErrors.PartyNotActive`); exceptions are kept for guard clauses (a programming error) and infrastructure failures.
 
 ### 4.2 Unit of Work and domain event dispatch
 
 `SaveChangesAsync` on the Unit of Work:
 
-1. Opens a transaction (inside an `ExecutionStrategy`, for Azure SQL transient retries). When a command must write before the final save (claim numbers, 4.4), it wraps its work in `IUnitOfWork.ExecuteInTransactionAsync`, and the save joins that transaction. Changes are accepted only after the commit, so a retried transaction saves them again.
+1. Opens a transaction (inside an `ExecutionStrategy`, for Azure SQL transient retries). When a command must write before the final save (claim numbers, 4.4), it wraps its work in `IUnitOfWork.ExecuteInTransactionAsync`, and the save joins that transaction. Changes are accepted only after the commit, so a retried transaction saves them again. Before a retry runs the work again, the change tracker is cleared, so the work must create or load everything it changes inside the delegate (decisions.md A22).
 2. Collects domain events from the tracked aggregates and dispatches them through `IPublisher`. Handlers write audit entries through `IAuditLogService`, which adds them to the same `DbContext`.
 3. Repeats until no new events appear, then calls `SaveChanges` and commits. **The audit entries are therefore atomic with the change they describe.**
 4. After the commit, runs `IPostCommitHandler`s _(Phase 3, with the jobs)_. This is where GL posting jobs are enqueued.
@@ -427,7 +427,7 @@ An action filter on POST endpoints stores `(OrganizationEntityId, Key, RequestHa
 
 ## 5. API surface
 
-Routes as in spec section 10 and assessment 3.3. **Additions** (needed by spec rules, marked in Swagger):
+Routes as in spec section 10 and assessment 3.3. JSON enums are sent and read as names (`"Draft"`, `"Claimant"`). `POST /api/claims` takes the whole intake in one body and returns 201 with the claim detail (decisions.md A25). **Additions** (needed by spec rules, marked in Swagger):
 
 | Route | Why |
 | --- | --- |

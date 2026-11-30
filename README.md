@@ -44,6 +44,12 @@ A vertical slice of an insurance Claims Management system, built as a technical 
    dotnet user-secrets set "Jwt:SigningKey" "<at least 32 random characters>" --project src/ClaimsModule.API
    ```
 
+   Optionally, add an AutoMapper licence key (free Community licence from luckypennysoftware.com). Without one the API runs normally and only logs a licence warning at start-up:
+
+   ```bash
+   dotnet user-secrets set "AutoMapper:LicenseKey" "<your key>" --project src/ClaimsModule.API
+   ```
+
 6. Apply migrations and seed data (see [Database migrations](#4-database-migrations-and-seed-data)).
 7. Run the API: `dotnet run --project src/ClaimsModule.API`. Swagger opens at http://localhost:5080/swagger. Get a token from `POST /api/auth/token` with `{ "userName": "handler" }` (or `supervisor`, `manager`) and paste it into Swagger's **Authorize** button.
 8. _TBD:_ run the frontend: `cd web/claims-ui && npm install && ng serve`.
@@ -58,13 +64,13 @@ dotnet test ClaimsModule.sln
 
 The integration tests need Docker running: they start their own throwaway SQL Server 2022 container, so they don't touch your local database. To run only the tests that need no Docker, run the Domain, Persistence and Application test projects one by one (`dotnet test tests/ClaimsModule.Domain.Tests` and so on).
 
-Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` covers the request pipeline (validation, logging), the handlers and the audit entries written for domain events; `ClaimsModule.IntegrationTests` calls the API over HTTP against a real SQL Server with the real migrations applied (sign-in, error responses, correlation ids).
+Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` covers the request pipeline (validation, logging), the handlers and the audit entries written for domain events; `ClaimsModule.IntegrationTests` calls the API over HTTP against a real SQL Server with the real migrations applied (sign-in, error responses, correlation ids, claim intake, the claims list and detail, reference data).
 
 GitHub Actions runs the same build (with warnings treated as errors) and all four test projects on every pull request and every push to `dev` and `main` (`.github/workflows/ci.yml`).
 
 ## 3. Configuration (appsettings / environment variables)
 
-Keys, with example values. `ConnectionStrings:ClaimsDb` and the `Jwt` keys are used today; the storage and reserve authority keys are _TBD_ and arrive with those features.
+Keys, with example values. `ConnectionStrings:ClaimsDb`, the `Jwt` keys and `AutoMapper:LicenseKey` are used today; the storage and reserve authority keys are _TBD_ and arrive with those features.
 
 | Key | Example | Purpose |
 | --- | --- | --- |
@@ -73,6 +79,7 @@ Keys, with example values. `ConnectionStrings:ClaimsDb` and the `Jwt` keys are u
 | `Storage:AzureBlob:ServiceUri` | `https://<account>.blob.core.windows.net` | Blob endpoint (managed identity in Azure) |
 | `Storage:LocalFileSystem:RootPath` | `uploads` | Local fallback folder |
 | `Jwt:Issuer` / `Jwt:Audience` / `Jwt:SigningKey` / `Jwt:ExpiryMinutes` | `claims-module` / `claims-ui` / `<secret, 32+ characters>` / `480` | Mock token issuing and validation; the API refuses to start without a valid signing key |
+| `AutoMapper:LicenseKey` | `<secret>` | AutoMapper licence; optional (without it only a warning is logged) |
 | `ReserveAuthority:SupervisorThreshold` | `10000` | Auto-approval limit |
 | `ReserveAuthority:ManagerThreshold` | `100000` | Supervisor approval limit |
 
@@ -114,7 +121,9 @@ The API reaches the database and Blob storage through its managed identity, so n
 
 ## 6. Application walkthrough
 
-_TBD._ Planned features:
+Available in the API today (try them from Swagger): `POST /api/claims` logs a new claim with its parties and risk objects and returns its claim number; `GET /api/claims` lists claims with filters (status, loss date range, handler, cause of loss, policy, search by claim number or client name) and paging; `GET /api/claims/{id}` returns the full claim; `GET /api/reference/cause-of-loss-codes`, `GET /api/reference/claim-statuses`, `GET /api/policies/search?q=` and `GET /api/policies/{id}/coverage` serve the lookup data. Enum values travel as names, for example `"Draft"` or `"Claimant"`.
+
+Planned features:
 
 - **Claims dashboard:** a paginated, filterable list with colour-coded status badges.
 - **FNOL intake:** a 3-step form (policy and loss details, parties and risk objects, initial reserve and review) with a live authority threshold indicator.

@@ -17,5 +17,9 @@ public interface IUnitOfWork
     /// transient failures. Needed when the work itself writes to the database before the save,
     /// for example allocating a claim number.
     /// </summary>
+    /// <remarks>
+    /// On a retry the change tracker is cleared before <paramref name="work"/> runs again, so the work must load
+    /// or create everything it changes inside the delegate, not before the call (decisions.md A22).
+    /// </remarks>
     Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken = default);
 }

@@ -158,4 +158,12 @@ public sealed class ModelConventionTests
 
         Assert.False(context.Database.HasPendingModelChanges());
     }
+
+    // Application queries read UpdatedAt by name (SLA rule, spec 12.2), so both layers must use the same column name.
+    [Fact]
+    public void AuditColumns_MatchTheShadowPropertyNames()
+    {
+        Assert.Equal(ShadowProperties.UpdatedAt, Application.Abstractions.Persistence.AuditColumns.UpdatedAt);
+        Assert.NotNull(Model.FindEntityType(typeof(Domain.Claims.Claim))!.FindProperty(Application.Abstractions.Persistence.AuditColumns.UpdatedAt));
+    }
 }
