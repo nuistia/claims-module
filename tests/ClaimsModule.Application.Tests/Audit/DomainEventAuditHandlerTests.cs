@@ -135,6 +135,67 @@ public class DomainEventAuditHandlerTests
 
     #endregion
 
+    #region ValidationIssueAcknowledgedAuditHandler tests
+
+    [Fact]
+    public async Task ValidationIssueAcknowledged_WritesAcknowledgedEntryForIssue()
+    {
+        var issueId = Guid.NewGuid();
+
+        await new ValidationIssueAcknowledgedAuditHandler(_auditLog).Handle(
+            new ValidationIssueAcknowledged(ClaimId, issueId, ValidationIssueCodes.NoRiskObjects, Guid.NewGuid(), OccurredAt), default);
+
+        var entry = AssertSingleEntry(AuditEventTypes.ValidationIssueAcknowledged);
+        Assert.Equal(issueId, entry.RelatedEntityId);
+        Assert.Equal(nameof(ClaimValidationIssue), entry.RelatedEntityType);
+        Assert.Equal(ValidationIssueCodes.NoRiskObjects, ReadJson(entry.NewValue, "code"));
+    }
+
+    #endregion
+
+    #region PolicyLinkedAuditHandler tests
+
+    // BR-C-06: linking a policy after intake is recorded with the policy it links.
+    [Fact]
+    public async Task PolicyLinked_WritesPolicyLinkedEntryForPolicy()
+    {
+        var policyId = Guid.NewGuid();
+
+        await new PolicyLinkedAuditHandler(_auditLog).Handle(new PolicyLinked(ClaimId, policyId, "POL-2024-001001", OccurredAt), default);
+
+        var entry = AssertSingleEntry(AuditEventTypes.PolicyLinked);
+        Assert.Equal(policyId, entry.RelatedEntityId);
+        Assert.Equal("Policy", entry.RelatedEntityType);
+        Assert.Equal("POL-2024-001001", ReadJson(entry.NewValue, "policyNumber"));
+    }
+
+    #endregion
+
+    #region ClaimNotesUpdatedAuditHandler tests
+
+    [Fact]
+    public async Task ClaimNotesUpdated_WritesOldAndNewNotes()
+    {
+        await new ClaimNotesUpdatedAuditHandler(_auditLog).Handle(new ClaimNotesUpdated(ClaimId, "Old", "New", OccurredAt), default);
+
+        var entry = AssertSingleEntry(AuditEventTypes.ClaimNotesUpdated);
+        Assert.Equal("Claim notes updated.", entry.Description);
+        Assert.Equal("Old", ReadJson(entry.OldValue, "notes"));
+        Assert.Equal("New", ReadJson(entry.NewValue, "notes"));
+    }
+
+    [Fact]
+    public async Task ClaimNotesUpdated_Cleared_SaysCleared()
+    {
+        await new ClaimNotesUpdatedAuditHandler(_auditLog).Handle(new ClaimNotesUpdated(ClaimId, "Old", null, OccurredAt), default);
+
+        var entry = AssertSingleEntry(AuditEventTypes.ClaimNotesUpdated);
+        Assert.Equal("Claim notes cleared.", entry.Description);
+        Assert.Null(ReadJson(entry.NewValue, "notes"));
+    }
+
+    #endregion
+
     private Application.Abstractions.Audit.AuditEntry AssertSingleEntry(string eventType)
     {
         var entry = Assert.Single(_auditLog.Entries);

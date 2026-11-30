@@ -26,6 +26,13 @@ public abstract class ApiControllerBase : ControllerBase
         return result.IsSuccess ? Ok(result.Value) : ProblemFor(result);
     }
 
+    /// <summary>204 for a successful command with no result, or the spec 10.4 error body.</summary>
+    protected IActionResult NoContentOrProblem(Result result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return result.IsSuccess ? NoContent() : ProblemFor(result);
+    }
+
     /// <summary>The spec 10.4 error body for a failed result.</summary>
     protected ObjectResult ProblemFor(Result result)
     {

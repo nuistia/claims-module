@@ -179,6 +179,9 @@ Aggregates raise events into an internal list. The Unit of Work dispatches them 
 | `ValidationIssueWaived` | `Claim.WaiveValidationIssue` | Audit `VALIDATION_ISSUE_WAIVED` (an event type we added; carries the reason) |
 | `ClaimStatusChanged` _(Phase 3)_ | `Claim.TransitionTo` | Audit `STATUS_CHANGED` (+ `CLAIM_CLOSED` / `CLAIM_REOPENED`) |
 | `PartyAdded` / `PartyRemoved` | `Claim` | Audit `PARTY_ADDED` / `PARTY_REMOVED` |
+| `ValidationIssueAcknowledged` | `Claim.AcknowledgeValidationIssue` | Audit `VALIDATION_ISSUE_ACKNOWLEDGED` (an event type we added, decisions.md B11) |
+| `PolicyLinked` | `Claim.LinkPolicy` | Audit `POLICY_LINKED` (an event type we added) |
+| `ClaimNotesUpdated` | `Claim.UpdateNotes` | Audit `CLAIM_NOTES_UPDATED` with old and new text (an event type we added) |
 | `ReserveTransactionSubmitted` _(Phase 3, as are the reserve events below)_ | `ReserveComponent.Submit` | Audit `RESERVE_CREATED` |
 | `ReserveTransactionAutoApproved` | `ReserveComponent.Submit` | Audit `RESERVE_AUTO_APPROVED`; **after commit:** enqueue GL posting |
 | `ReserveTransactionApproved` | `ReserveComponent.Approve` | Audit `RESERVE_APPROVED`; **after commit:** enqueue GL posting |
@@ -434,11 +437,12 @@ Routes as in spec section 10 and assessment 3.3. JSON enums are sent and read as
 | `PUT /api/claims/{id}/reserves/{reserveId}` | Assessment's "adjust" endpoint. Creates an `Adjust` transaction (no in-place update). |
 | `POST /api/claims/{id}/reserves/{txnId}/retract` | Spec 10.2 |
 | `POST /api/claims/{id}/reserves/{txnId}/retry-posting` | Retry button for Failed postings (spec 11.3) |
-| `PUT /api/claims/{id}/policy` | BR-C-06 says reserves are blocked "until a policy is linked", so linking must be possible |
+| `PUT /api/claims/{id}/policy` | BR-C-06 says reserves are blocked "until a policy is linked", so linking must be possible. Only while no policy is linked (decisions.md B11). |
+| `POST /api/claims/{id}/validate` | Spec 5.4 names a "validate endpoint". Runs the intake checks again and returns the claim's issues (decisions.md B12). |
 | `POST /api/claims/{id}/validation-issues/{issueId}/acknowledge` | Clears an open Warning (BR-C-02). Handler and above (decisions.md D8). |
 | `POST /api/claims/{id}/validation-issues/{issueId}/waive` | Overrides an open Critical issue; a reason is required (spec 4.2 "or all waived"). Handler and above (decisions.md D8). |
 | `PUT /api/claims/{id}/reserve-limit-override` | BR-R-05 manager override flag |
-| `PUT /api/claims/{id}/notes` | Editable notes on the Overview tab (spec 11.3) |
+| `PUT /api/claims/{id}/notes` | Editable notes on the Overview tab (spec 11.3). At most 4000 characters, our limit (decisions.md B13). |
 | `GET /api/policies/{id}/coverage` | Assessment 3.3.2 |
 | `POST /api/auth/token` | Mock login (dev/test) |
 

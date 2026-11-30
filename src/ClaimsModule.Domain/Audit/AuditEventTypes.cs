@@ -15,6 +15,15 @@ public static class AuditEventTypes
 
     /// <summary>Not in spec 14.1: records who waived a Critical issue and why (decisions.md D8).</summary>
     public const string ValidationIssueWaived = "VALIDATION_ISSUE_WAIVED";
+
+    /// <summary>Not in spec 14.1: records who acknowledged a Warning (decisions.md B11).</summary>
+    public const string ValidationIssueAcknowledged = "VALIDATION_ISSUE_ACKNOWLEDGED";
+
+    /// <summary>Not in spec 14.1: a policy linked after intake (BR-C-06; decisions.md B11).</summary>
+    public const string PolicyLinked = "POLICY_LINKED";
+
+    /// <summary>Not in spec 14.1: the claim notes edited on the Overview tab (decisions.md B11).</summary>
+    public const string ClaimNotesUpdated = "CLAIM_NOTES_UPDATED";
     public const string PartyAdded = "PARTY_ADDED";
     public const string PartyRemoved = "PARTY_REMOVED";
     public const string ReserveCreated = "RESERVE_CREATED";

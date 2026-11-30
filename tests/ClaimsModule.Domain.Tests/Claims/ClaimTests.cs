@@ -325,6 +325,37 @@ public class ClaimTests
         Assert.Equal(PartyRole.Claimant, added.PartyRole);
     }
 
+    // BR-C-03: adding a claimant fixes the Critical "no claimant" finding.
+    [Fact]
+    public void AddParty_Claimant_ResolvesOpenNoClaimantIssue()
+    {
+        var policy = TestData.MeridianPolicy();
+        var claim = TestData.NewClaim(policy);
+        claim.RecordIntakeIssues(policy, TestData.Now);
+        var issue = claim.ValidationIssues.Single(i => i.Code == ValidationIssueCodes.NoClaimant);
+
+        TestData.AddPerson(claim, PartyRole.Claimant);
+
+        Assert.Equal(ValidationIssueStatus.Resolved, issue.Status);
+        Assert.Equal(TestData.Now, issue.ResolvedAt);
+    }
+
+    [Theory]
+    [InlineData(PartyRole.Insured)]
+    [InlineData(PartyRole.ThirdParty)]
+    [InlineData(PartyRole.Witness)]
+    [InlineData(PartyRole.Attorney)]
+    public void AddParty_NonClaimant_LeavesNoClaimantIssueOpen(PartyRole role)
+    {
+        var policy = TestData.MeridianPolicy();
+        var claim = TestData.NewClaim(policy);
+        claim.RecordIntakeIssues(policy, TestData.Now);
+
+        TestData.AddPerson(claim, role);
+
+        Assert.True(claim.ValidationIssues.Single(i => i.Code == ValidationIssueCodes.NoClaimant).IsOpen);
+    }
+
     #endregion
 
     #region RemoveParty tests
@@ -358,16 +389,48 @@ public class ClaimTests
         Assert.Equal(PartyRole.Witness, removed.PartyRole);
     }
 
-    // BR-C-03: removing the only claimant leaves the claim without one.
+    // Spec 10.1: removing the last Claimant returns 422, so the claim keeps the party BR-C-03 requires.
     [Fact]
-    public void RemoveParty_OnlyClaimant_ClaimHasNoActiveClaimant()
+    public void RemoveParty_OnlyClaimant_FailsWithLastClaimantAndKeepsParty()
     {
         var claim = TestData.NewClaim();
         var claimant = TestData.AddPerson(claim, PartyRole.Claimant);
+        claim.ClearDomainEvents();
 
-        claim.RemoveParty(claimant.Id, TestData.Now);
+        var result = claim.RemoveParty(claimant.Id, TestData.Now);
 
-        Assert.False(claim.HasActiveClaimant);
+        Assert.Equal(ClaimErrors.LastClaimant, result.Error);
+        Assert.Equal(ErrorType.BusinessRule, result.Error.Type);
+        Assert.True(claimant.IsActive);
+        Assert.Empty(claim.DomainEvents);
+    }
+
+    // An inactive claimant doesn't count: the active one is still the last.
+    [Fact]
+    public void RemoveParty_LastActiveClaimantWithRemovedClaimant_FailsWithLastClaimant()
+    {
+        var claim = TestData.NewClaim();
+        var first = TestData.AddPerson(claim, PartyRole.Claimant, "Jane", "Doe");
+        var second = TestData.AddPerson(claim, PartyRole.Claimant, "John", "Roe");
+        claim.RemoveParty(first.Id, TestData.Now);
+
+        var result = claim.RemoveParty(second.Id, TestData.Now);
+
+        Assert.Equal(ClaimErrors.LastClaimant, result.Error);
+    }
+
+    // Only the Claimant role is protected; other roles can always be removed.
+    [Theory]
+    [InlineData(PartyRole.Insured)]
+    [InlineData(PartyRole.ThirdParty)]
+    [InlineData(PartyRole.Witness)]
+    [InlineData(PartyRole.Attorney)]
+    public void RemoveParty_NonClaimantWithoutAnyClaimant_Succeeds(PartyRole role)
+    {
+        var claim = TestData.NewClaim();
+        var party = TestData.AddPerson(claim, role);
+
+        Assert.True(claim.RemoveParty(party.Id, TestData.Now).IsSuccess);
     }
 
     // BR-C-03 / BR-P-02: with two claimants, removing one still leaves a claimant.
@@ -614,6 +677,35 @@ public class ClaimTests
         Assert.Equal(ErrorType.NotFound, result.Error.Type);
     }
 
+    // BR-A-02: acknowledging a warning is a business action, so it is audited.
+    [Fact]
+    public void AcknowledgeValidationIssue_OpenWarning_RaisesValidationIssueAcknowledgedEvent()
+    {
+        var claim = TestData.NewClaim();
+        claim.RaiseValidationIssue(ValidationIssueCodes.NoRiskObjects, ValidationSeverity.Warning, "No risk objects.", TestData.Now);
+        var issue = Assert.Single(claim.ValidationIssues);
+        claim.ClearDomainEvents();
+
+        claim.AcknowledgeValidationIssue(issue.Id, TestData.HandlerId, TestData.Now);
+
+        var acknowledged = Assert.IsType<ValidationIssueAcknowledged>(Assert.Single(claim.DomainEvents));
+        Assert.Equal(issue.Id, acknowledged.IssueId);
+        Assert.Equal(ValidationIssueCodes.NoRiskObjects, acknowledged.Code);
+        Assert.Equal(TestData.HandlerId, acknowledged.UserId);
+    }
+
+    [Fact]
+    public void AcknowledgeValidationIssue_Fails_RaisesNoEvent()
+    {
+        var claim = TestData.NewClaim();
+        var issue = RaiseNoClaimantIssue(claim);
+        claim.ClearDomainEvents();
+
+        claim.AcknowledgeValidationIssue(issue.Id, TestData.HandlerId, TestData.Now);
+
+        Assert.Empty(claim.DomainEvents);
+    }
+
     #endregion
 
     #region WaiveValidationIssue tests
@@ -757,7 +849,6 @@ public class ClaimTests
     {
         var claim = TestData.NewClaim();
         claim.RaiseValidationIssue(ValidationIssueCodes.NoClaimant, ValidationSeverity.Critical, "No claimant.", TestData.Now);
-        TestData.AddPerson(claim, PartyRole.Claimant);
 
         claim.ResolveValidationIssue(ValidationIssueCodes.NoClaimant, TestData.Now.AddMinutes(1));
 
@@ -869,18 +960,6 @@ public class ClaimTests
         claim.RecordIntakeIssues(policy, TestData.Now);
 
         Assert.Equal(ValidationIssueCodes.NoClaimant, Assert.Single(claim.ValidationIssues).Code);
-    }
-
-    [Fact]
-    public void RecordIntakeIssues_RemovedClaimant_RecordsNoClaimant()
-    {
-        var policy = TestData.MeridianPolicy();
-        var claim = CompleteClaim(policy);
-        claim.RemoveParty(claim.Parties.Single().Id, TestData.Now);
-
-        claim.RecordIntakeIssues(policy, TestData.Now);
-
-        Assert.Contains(claim.ValidationIssues, i => i.Code == ValidationIssueCodes.NoClaimant);
     }
 
     // BR-C-06: no policy is a Warning; without a policy there is no period to check (BR-C-02).
@@ -1006,9 +1085,262 @@ public class ClaimTests
 
     #endregion
 
+    #region LinkPolicy tests
+
+    // BR-C-06: linking a policy copies its number and client name and is audited (BR-A-02).
+    [Fact]
+    public void LinkPolicy_NoPolicyLinked_LinksAndRaisesPolicyLinkedEvent()
+    {
+        var claim = CompleteClaim(policy: null);
+        var policy = TestData.MeridianPolicy();
+        claim.ClearDomainEvents();
+
+        var result = claim.LinkPolicy(policy, TestData.Now);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(policy.Id, claim.PolicyId);
+        Assert.Equal("POL-2024-001001", claim.PolicyNumber);
+        Assert.Equal("Meridian Transport LLC", claim.ClientName);
+        var linked = Assert.IsType<PolicyLinked>(Assert.Single(claim.DomainEvents));
+        Assert.Equal(policy.Id, linked.PolicyId);
+        Assert.Equal("POL-2024-001001", linked.PolicyNumber);
+    }
+
+    // BR-C-06: the "no policy" Warning is resolved once a policy is linked.
+    [Fact]
+    public void LinkPolicy_NoPolicyLinked_ResolvesNoPolicyIssue()
+    {
+        var claim = CompleteClaim(policy: null);
+        claim.RecordIntakeIssues(policy: null, TestData.Now);
+
+        claim.LinkPolicy(TestData.MeridianPolicy(), TestData.Now);
+
+        var issue = Assert.Single(claim.ValidationIssues);
+        Assert.Equal(ValidationIssueCodes.NoPolicyLinked, issue.Code);
+        Assert.Equal(ValidationIssueStatus.Resolved, issue.Status);
+    }
+
+    // BR-C-02 boundary values on the Meridian policy (2024-01-01 to 2026-12-31, both ends inclusive).
+    [Theory]
+    [InlineData("2023-12-31T23:59:59Z", true)]
+    [InlineData("2024-01-01T00:00:00Z", false)]
+    [InlineData("2026-12-31T23:59:59Z", false)]
+    [InlineData("2027-01-01T00:00:00Z", true)]
+    public void LinkPolicy_LossDateAroundPolicyPeriod_RaisesWarningOnlyOutside(string lossDate, bool expectWarning)
+    {
+        var claim = ClaimWithLossDate(DateTimeOffset.Parse(lossDate, CultureInfo.InvariantCulture));
+
+        claim.LinkPolicy(TestData.MeridianPolicy(), TestData.Now);
+
+        var warning = claim.ValidationIssues.SingleOrDefault(i => i.Code == ValidationIssueCodes.LossDateOutsidePolicyPeriod);
+        Assert.Equal(expectWarning, warning is not null);
+        if (warning is not null)
+        {
+            Assert.Equal(ValidationSeverity.Warning, warning.Severity);
+            Assert.Equal(ValidationIssueMessages.LossDateOutsidePolicyPeriod, warning.Message);
+        }
+    }
+
+    // A linked policy can't be replaced (decisions.md B11).
+    [Fact]
+    public void LinkPolicy_PolicyAlreadyLinked_FailsAndKeepsPolicy()
+    {
+        var meridian = TestData.MeridianPolicy();
+        var claim = CompleteClaim(meridian);
+        claim.ClearDomainEvents();
+
+        var result = claim.LinkPolicy(TestData.HarborviewPolicy(), TestData.Now);
+
+        Assert.Equal(ClaimErrors.PolicyAlreadyLinked, result.Error);
+        Assert.Equal(ErrorType.BusinessRule, result.Error.Type);
+        Assert.Equal(meridian.Id, claim.PolicyId);
+        Assert.Equal("POL-2024-001001", claim.PolicyNumber);
+        Assert.Empty(claim.DomainEvents);
+    }
+
+    #endregion
+
+    #region UpdateNotes tests
+
+    [Fact]
+    public void UpdateNotes_NewText_StoresTrimmedAndRaisesEventWithOldAndNew()
+    {
+        var claim = TestData.NewClaim();
+        claim.UpdateNotes("First note", TestData.Now);
+        claim.ClearDomainEvents();
+
+        claim.UpdateNotes("  Adjuster visit booked.  ", TestData.Now);
+
+        Assert.Equal("Adjuster visit booked.", claim.Notes);
+        var updated = Assert.IsType<ClaimNotesUpdated>(Assert.Single(claim.DomainEvents));
+        Assert.Equal("First note", updated.OldNotes);
+        Assert.Equal("Adjuster visit booked.", updated.NewNotes);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void UpdateNotes_Blank_ClearsNotes(string? notes)
+    {
+        var claim = TestData.NewClaim();
+        claim.UpdateNotes("Something", TestData.Now);
+
+        claim.UpdateNotes(notes, TestData.Now);
+
+        Assert.Null(claim.Notes);
+    }
+
+    // Saving the same text again changes nothing, so no audit entry is written.
+    [Fact]
+    public void UpdateNotes_SameText_RaisesNoEvent()
+    {
+        var claim = TestData.NewClaim();
+        claim.UpdateNotes("Same", TestData.Now);
+        claim.ClearDomainEvents();
+
+        claim.UpdateNotes(" Same ", TestData.Now);
+
+        Assert.Empty(claim.DomainEvents);
+    }
+
+    // Boundary values: 4000 characters fit; 4001 is a programming error (the validator rejects it first).
+    [Fact]
+    public void UpdateNotes_AtMaxLength_IsStored()
+    {
+        var claim = TestData.NewClaim();
+
+        claim.UpdateNotes(new string('n', Claim.NotesMaxLength), TestData.Now);
+
+        Assert.Equal(Claim.NotesMaxLength, claim.Notes!.Length);
+    }
+
+    [Fact]
+    public void UpdateNotes_OverMaxLength_Throws()
+    {
+        var claim = TestData.NewClaim();
+
+        Assert.Throws<ArgumentException>(() => claim.UpdateNotes(new string('n', Claim.NotesMaxLength + 1), TestData.Now));
+    }
+
+    #endregion
+
+    #region RevalidateIntakeIssues tests
+
+    // Spec 5.4: a complete claim on a covering policy has nothing to report.
+    [Fact]
+    public void RevalidateIntakeIssues_CompleteClaim_RaisesNothing()
+    {
+        var policy = TestData.MeridianPolicy();
+        var claim = CompleteClaim(policy);
+
+        claim.RevalidateIntakeIssues(policy, TestData.Now);
+
+        Assert.Empty(claim.ValidationIssues);
+    }
+
+    // Spec 5.4: the same findings as at intake: no claimant (Critical), no policy and no risk objects (Warnings).
+    [Fact]
+    public void RevalidateIntakeIssues_EmptyClaimWithoutPolicy_RaisesThreeIssues()
+    {
+        var claim = TestData.NewClaim();
+
+        claim.RevalidateIntakeIssues(policy: null, TestData.Now);
+
+        var issues = claim.ValidationIssues.ToDictionary(i => i.Code, i => i.Severity);
+        Assert.Equal(3, issues.Count);
+        Assert.Equal(ValidationSeverity.Critical, issues[ValidationIssueCodes.NoClaimant]);
+        Assert.Equal(ValidationSeverity.Warning, issues[ValidationIssueCodes.NoPolicyLinked]);
+        Assert.Equal(ValidationSeverity.Warning, issues[ValidationIssueCodes.NoRiskObjects]);
+    }
+
+    // BR-C-02 on the expired policy.
+    [Fact]
+    public void RevalidateIntakeIssues_LossDateOutsidePolicy_RaisesWarning()
+    {
+        var policy = TestData.ArchivedPolicy();
+        var claim = CompleteClaim(policy);
+
+        claim.RevalidateIntakeIssues(policy, TestData.Now);
+
+        Assert.Equal(ValidationIssueCodes.LossDateOutsidePolicyPeriod, Assert.Single(claim.ValidationIssues).Code);
+    }
+
+    // A finding that no longer holds is resolved.
+    [Fact]
+    public void RevalidateIntakeIssues_FindingFixed_ResolvesOpenIssue()
+    {
+        var policy = TestData.MeridianPolicy();
+        var claim = TestData.NewClaim(policy);
+        TestData.AddPerson(claim, PartyRole.Claimant);
+        claim.RecordIntakeIssues(policy, TestData.Now);
+        AddRiskObject(claim);
+
+        claim.RevalidateIntakeIssues(policy, TestData.Now.AddHours(1));
+
+        var issue = Assert.Single(claim.ValidationIssues);
+        Assert.Equal(ValidationIssueCodes.NoRiskObjects, issue.Code);
+        Assert.Equal(ValidationIssueStatus.Resolved, issue.Status);
+        Assert.Equal(TestData.Now.AddHours(1), issue.ResolvedAt);
+    }
+
+    // A decision already taken (acknowledged warning, waived critical) is not asked again.
+    [Fact]
+    public void RevalidateIntakeIssues_AcknowledgedAndWaivedFindingsStillHold_RaisesNothingNew()
+    {
+        var claim = TestData.NewClaim();
+        claim.RecordIntakeIssues(policy: null, TestData.Now);
+        var noRiskObjects = claim.ValidationIssues.Single(i => i.Code == ValidationIssueCodes.NoRiskObjects);
+        var noClaimant = claim.ValidationIssues.Single(i => i.Code == ValidationIssueCodes.NoClaimant);
+        claim.AcknowledgeValidationIssue(noRiskObjects.Id, TestData.HandlerId, TestData.Now);
+        claim.WaiveValidationIssue(noClaimant.Id, TestData.HandlerId, "Claimant details follow by post.", TestData.Now);
+
+        claim.RevalidateIntakeIssues(policy: null, TestData.Now);
+
+        Assert.Equal(3, claim.ValidationIssues.Count);
+        Assert.Equal(ValidationIssueStatus.Acknowledged, noRiskObjects.Status);
+        Assert.Equal(ValidationIssueStatus.Waived, noClaimant.Status);
+    }
+
+    // Running the check twice gives the same issues and raises no second event.
+    [Fact]
+    public void RevalidateIntakeIssues_RunTwice_IsIdempotent()
+    {
+        var claim = TestData.NewClaim();
+        claim.RevalidateIntakeIssues(policy: null, TestData.Now);
+        claim.ClearDomainEvents();
+
+        claim.RevalidateIntakeIssues(policy: null, TestData.Now);
+
+        Assert.Equal(3, claim.ValidationIssues.Count);
+        Assert.Empty(claim.DomainEvents);
+    }
+
+    [Fact]
+    public void RevalidateIntakeIssues_PolicyNotTheLinkedOne_Throws()
+    {
+        var claim = CompleteClaim(TestData.MeridianPolicy());
+
+        Assert.Throws<ArgumentException>(() => claim.RevalidateIntakeIssues(TestData.ArchivedPolicy(), TestData.Now));
+        Assert.Throws<ArgumentException>(() => claim.RevalidateIntakeIssues(policy: null, TestData.Now));
+    }
+
+    #endregion
+
     private static Claim CompleteClaim(Policy? policy)
     {
         var claim = TestData.NewClaim(policy);
+        claim.AddParty(PartyRole.Claimant, PartyType.Person, "Jane", "Doe", null, ContactInfo.None, null, TestData.Now);
+        AddRiskObject(claim);
+        return claim;
+    }
+
+    /// <summary>A complete claim without a policy, with the given loss date.</summary>
+    private static Claim ClaimWithLossDate(DateTimeOffset lossDate)
+    {
+        var claim = Claim.Create(
+            TestData.ClaimNumber142, null, ClaimSeverity.Standard, TestData.Now, lossDate,
+            TestData.ValidLossDescription, null, TestData.FireCode, null, null);
         claim.AddParty(PartyRole.Claimant, PartyType.Person, "Jane", "Doe", null, ContactInfo.None, null, TestData.Now);
         AddRiskObject(claim);
         return claim;

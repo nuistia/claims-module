@@ -12,14 +12,19 @@ namespace ClaimsModule.Domain.Claims;
 /// </summary>
 /// <remarks>
 /// Reserves (<see cref="Reserves.ReserveComponent"/>) and documents are separate aggregates that point here by
-/// <see cref="Entity.Id"/>. Status transitions, policy linking, the reserve limit override and notes editing
-/// are added with the backend commands.
+/// <see cref="Entity.Id"/>. Status transitions and the reserve limit override are added with their commands.
 /// </remarks>
 public sealed class Claim : AggregateRoot
 {
     public const int PolicyNumberMaxLength = 50;
     public const int ClientNameMaxLength = 255;
     public const int ClosureReasonMaxLength = 500;
+
+    /// <summary>
+    /// Not in the spec, and the column has no limit: every edit copies the old and new text into the append-only
+    /// audit log, so the text is capped here (decisions.md B13).
+    /// </summary>
+    public const int NotesMaxLength = 4000;
 
     private readonly List<ClaimParty> _parties = [];
     private readonly List<ClaimRiskObject> _riskObjects = [];
@@ -146,18 +151,33 @@ public sealed class Claim : AggregateRoot
 
         var party = created.Value;
         _parties.Add(party);
-
         RaiseDomainEvent(new PartyAdded(Id, party.Id, role, now));
+
+        // A claimant fixes the Critical "no claimant" finding (BR-C-03).
+        if (role == PartyRole.Claimant)
+        {
+            ResolveValidationIssue(ValidationIssueCodes.NoClaimant, now);
+        }
+
         return party;
     }
 
-    /// <summary>Removes a party from the claim by deactivating it. The row stays for the audit trail.</summary>
+    /// <summary>
+    /// Removes a party from the claim by deactivating it; the row stays for the audit trail. The last active
+    /// Claimant can't be removed (spec 10.1), so a claim never loses the party BR-C-03 requires.
+    /// </summary>
     public Result RemoveParty(Guid partyId, DateTimeOffset now)
     {
         var party = _parties.Find(p => p.Id == partyId && p.IsActive);
         if (party is null)
         {
             return ClaimErrors.PartyNotActive;
+        }
+
+        if (party.PartyRole == PartyRole.Claimant
+            && !_parties.Exists(p => p.IsActive && p.PartyRole == PartyRole.Claimant && p.Id != partyId))
+        {
+            return ClaimErrors.LastClaimant;
         }
 
         party.Deactivate();
@@ -177,6 +197,57 @@ public sealed class Claim : AggregateRoot
         var riskObject = ClaimRiskObject.Create(Id, assetType, assetDescription, damageDescription, assetReference, isPrimary);
         _riskObjects.Add(riskObject);
         return riskObject;
+    }
+
+    /// <summary>
+    /// Links a policy to a claim logged without one (BR-C-06), copying its number and client name. It resolves the
+    /// "no policy" Warning and checks the loss date against the policy period (BR-C-02). A linked policy can't be
+    /// replaced (decisions.md B11).
+    /// </summary>
+    public Result LinkPolicy(Policy policy, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+
+        if (HasPolicy)
+        {
+            return ClaimErrors.PolicyAlreadyLinked;
+        }
+
+        PolicyId = policy.Id;
+        PolicyNumber = policy.PolicyNumber;
+        ClientName = policy.ClientName;
+        RaiseDomainEvent(new PolicyLinked(Id, policy.Id, policy.PolicyNumber, now));
+
+        ResolveValidationIssue(ValidationIssueCodes.NoPolicyLinked, now);
+        if (!policy.Covers(LossEvent.LossDate))
+        {
+            RaiseValidationIssue(
+                ValidationIssueCodes.LossDateOutsidePolicyPeriod,
+                ValidationSeverity.Warning,
+                ValidationIssueMessages.LossDateOutsidePolicyPeriod,
+                now);
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>Replaces the claim notes (spec 11.3, Overview tab). Blank text clears them; nothing changes if equal.</summary>
+    public void UpdateNotes(string? notes, DateTimeOffset now)
+    {
+        var newNotes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+        if (newNotes?.Length > NotesMaxLength)
+        {
+            throw new ArgumentException($"Notes can be at most {NotesMaxLength} characters.", nameof(notes));
+        }
+
+        if (string.Equals(newNotes, Notes, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var oldNotes = Notes;
+        Notes = newNotes;
+        RaiseDomainEvent(new ClaimNotesUpdated(Id, oldNotes, newNotes, now));
     }
 
     /// <summary>
@@ -225,6 +296,31 @@ public sealed class Claim : AggregateRoot
         }
     }
 
+    /// <summary>
+    /// Runs the intake checks again on the saved claim (spec 5.4, the validate call): a finding that now holds and
+    /// has no issue yet is raised; an open issue whose finding no longer holds is resolved. An acknowledged or
+    /// waived issue whose finding still holds is left alone, so a decision already taken isn't asked again.
+    /// </summary>
+    /// <param name="policy">The linked policy, or null when none is linked.</param>
+    /// <param name="now">The current time (UTC).</param>
+    public void RevalidateIntakeIssues(Policy? policy, DateTimeOffset now)
+    {
+        if (policy?.Id != PolicyId)
+        {
+            throw new ArgumentException("The policy must be the one linked to the claim.", nameof(policy));
+        }
+
+        Recheck(ValidationIssueCodes.NoClaimant, ValidationSeverity.Critical, ValidationIssueMessages.NoClaimant, !HasActiveClaimant, now);
+        Recheck(ValidationIssueCodes.NoPolicyLinked, ValidationSeverity.Warning, ValidationIssueMessages.NoPolicyLinked, policy is null, now);
+        Recheck(
+            ValidationIssueCodes.LossDateOutsidePolicyPeriod,
+            ValidationSeverity.Warning,
+            ValidationIssueMessages.LossDateOutsidePolicyPeriod,
+            policy is not null && !policy.Covers(LossEvent.LossDate),
+            now);
+        Recheck(ValidationIssueCodes.NoRiskObjects, ValidationSeverity.Warning, ValidationIssueMessages.NoRiskObjects, _riskObjects.Count == 0, now);
+    }
+
     /// <summary>Records a validation issue, unless an open issue with the same code is already recorded.</summary>
     public void RaiseValidationIssue(string code, ValidationSeverity severity, string message, DateTimeOffset now)
     {
@@ -253,7 +349,14 @@ public sealed class Claim : AggregateRoot
             return ClaimErrors.ValidationIssueNotFound;
         }
 
-        return issue.Acknowledge(userId, now);
+        var acknowledged = issue.Acknowledge(userId, now);
+        if (acknowledged.IsFailure)
+        {
+            return acknowledged;
+        }
+
+        RaiseDomainEvent(new ValidationIssueAcknowledged(Id, issue.Id, issue.Code, userId, now));
+        return acknowledged;
     }
 
     /// <summary>
@@ -288,6 +391,22 @@ public sealed class Claim : AggregateRoot
         foreach (var issue in _validationIssues.Where(i => i.IsOpen && string.Equals(i.Code, code, StringComparison.Ordinal)))
         {
             issue.Resolve(now);
+        }
+    }
+
+    private void Recheck(string code, ValidationSeverity severity, string message, bool findingHolds, DateTimeOffset now)
+    {
+        if (!findingHolds)
+        {
+            ResolveValidationIssue(code, now);
+            return;
+        }
+
+        var alreadyRecorded = _validationIssues.Exists(i =>
+            i.Status != ValidationIssueStatus.Resolved && string.Equals(i.Code, code, StringComparison.Ordinal));
+        if (!alreadyRecorded)
+        {
+            RaiseValidationIssue(code, severity, message, now);
         }
     }
 }
