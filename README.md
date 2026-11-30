@@ -76,8 +76,8 @@ Keys, with example values. `ConnectionStrings:ClaimsDb`, the `Jwt` keys, `AutoMa
 | --- | --- | --- |
 | `ConnectionStrings:ClaimsDb` | `Server=localhost,1433;Database=ClaimsModule;User Id=sa;Password=<local-only>;TrustServerCertificate=True;Encrypt=True` | Application and Hangfire database |
 | `StorageProvider` | `LocalFileSystem` or `AzureBlob` | Where uploaded documents are kept; `LocalFileSystem` by default, `AzureBlob` in Azure |
-| `AzureBlobStorage:ServiceUri` | `https://<account>.blob.core.windows.net` | Blob endpoint, reached with the managed identity (no key); required when the provider is `AzureBlob` |
-| `AzureBlobStorage:ContainerName` | `claim-documents` | Blob container; optional, `claim-documents` by default |
+| `BlobStorage:ServiceUri` | `https://<account>.blob.core.windows.net` | Blob endpoint, reached with the managed identity (no key); required when the provider is `AzureBlob` |
+| `BlobStorage:ContainerName` | `claim-documents` | Blob container; optional, `claim-documents` by default |
 | `LocalFileStorage:RootPath` | `uploads` | Folder for the local provider, relative to the API project; optional, `uploads` by default (git-ignored) |
 | `Jwt:Issuer` / `Jwt:Audience` / `Jwt:SigningKey` / `Jwt:ExpiryMinutes` | `claims-module` / `claims-ui` / `<secret, 32+ characters>` / `480` | Mock token issuing and validation; the API refuses to start without a valid signing key |
 | `AutoMapper:LicenseKey` | `<secret>` | AutoMapper licence; optional (without it only a warning is logged) |
