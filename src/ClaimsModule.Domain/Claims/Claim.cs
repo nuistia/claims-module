@@ -185,6 +185,46 @@ public sealed class Claim : AggregateRoot
     /// </summary>
     public void RecordReserveChange() => ReserveVersion++;
 
+    /// <summary>
+    /// Records the state-level findings of FNOL intake (spec 5.4) as validation issues on the new Draft claim:
+    /// no active claimant is Critical (BR-C-03, BR-P-01); no linked policy (BR-C-06), a loss date outside the
+    /// policy period (BR-C-02) and no risk objects are Warnings. Call it after the parties and risk objects are added.
+    /// Field-level errors (future loss date, short description, unknown code) never get here: they reject the
+    /// request with 422 (decisions.md B4).
+    /// </summary>
+    /// <param name="policy">The linked policy (the same one the claim was created with), or null.</param>
+    /// <param name="now">The current time (UTC); stored as the time each issue was raised.</param>
+    public void RecordIntakeIssues(Policy? policy, DateTimeOffset now)
+    {
+        if (policy?.Id != PolicyId)
+        {
+            throw new ArgumentException("The policy must be the one linked to the claim.", nameof(policy));
+        }
+
+        if (!HasActiveClaimant)
+        {
+            RaiseValidationIssue(ValidationIssueCodes.NoClaimant, ValidationSeverity.Critical, ValidationIssueMessages.NoClaimant, now);
+        }
+
+        if (policy is null)
+        {
+            RaiseValidationIssue(ValidationIssueCodes.NoPolicyLinked, ValidationSeverity.Warning, ValidationIssueMessages.NoPolicyLinked, now);
+        }
+        else if (!policy.Covers(LossEvent.LossDate))
+        {
+            RaiseValidationIssue(
+                ValidationIssueCodes.LossDateOutsidePolicyPeriod,
+                ValidationSeverity.Warning,
+                ValidationIssueMessages.LossDateOutsidePolicyPeriod,
+                now);
+        }
+
+        if (_riskObjects.Count == 0)
+        {
+            RaiseValidationIssue(ValidationIssueCodes.NoRiskObjects, ValidationSeverity.Warning, ValidationIssueMessages.NoRiskObjects, now);
+        }
+    }
+
     /// <summary>Records a validation issue, unless an open issue with the same code is already recorded.</summary>
     public void RaiseValidationIssue(string code, ValidationSeverity severity, string message, DateTimeOffset now)
     {

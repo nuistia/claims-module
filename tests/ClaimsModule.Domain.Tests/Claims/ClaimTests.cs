@@ -4,6 +4,7 @@ using ClaimsModule.Domain.Claims.Enums;
 using ClaimsModule.Domain.Claims.Events;
 using ClaimsModule.Domain.Common;
 using ClaimsModule.Domain.Common.Enums;
+using ClaimsModule.Domain.ReferenceData;
 
 namespace ClaimsModule.Domain.Tests.Claims;
 
@@ -819,4 +820,200 @@ public class ClaimTests
     }
 
     #endregion
+
+    #region RecordIntakeIssues tests
+
+    // Spec 5.4: a complete intake (claimant, covering policy, risk object) records no issue.
+    [Fact]
+    public void RecordIntakeIssues_CompleteIntake_RecordsNoIssue()
+    {
+        var policy = TestData.MeridianPolicy();
+        var claim = CompleteClaim(policy);
+
+        claim.RecordIntakeIssues(policy, TestData.Now);
+
+        Assert.Empty(claim.ValidationIssues);
+    }
+
+    // BR-C-03, BR-P-01: no claimant is a Critical issue, with the spec 8 message.
+    [Fact]
+    public void RecordIntakeIssues_NoParties_RecordsCriticalNoClaimant()
+    {
+        var policy = TestData.MeridianPolicy();
+        var claim = TestData.NewClaim(policy);
+        AddRiskObject(claim);
+
+        claim.RecordIntakeIssues(policy, TestData.Now);
+
+        var issue = Assert.Single(claim.ValidationIssues);
+        Assert.Equal(ValidationIssueCodes.NoClaimant, issue.Code);
+        Assert.Equal(ValidationSeverity.Critical, issue.Severity);
+        Assert.Equal("At least one Claimant party is required to open a claim.", issue.Message);
+        Assert.Equal(TestData.Now, issue.RaisedAt);
+        Assert.True(issue.IsOpen);
+    }
+
+    // BR-C-03: only an active party with role Claimant counts.
+    [Theory]
+    [InlineData(PartyRole.Insured)]
+    [InlineData(PartyRole.ThirdParty)]
+    [InlineData(PartyRole.Witness)]
+    [InlineData(PartyRole.Attorney)]
+    public void RecordIntakeIssues_OnlyNonClaimantParties_RecordsNoClaimant(PartyRole role)
+    {
+        var policy = TestData.MeridianPolicy();
+        var claim = TestData.NewClaim(policy);
+        claim.AddParty(role, PartyType.Person, "Jane", "Doe", null, ContactInfo.None, null, TestData.Now);
+        AddRiskObject(claim);
+
+        claim.RecordIntakeIssues(policy, TestData.Now);
+
+        Assert.Equal(ValidationIssueCodes.NoClaimant, Assert.Single(claim.ValidationIssues).Code);
+    }
+
+    [Fact]
+    public void RecordIntakeIssues_RemovedClaimant_RecordsNoClaimant()
+    {
+        var policy = TestData.MeridianPolicy();
+        var claim = CompleteClaim(policy);
+        claim.RemoveParty(claim.Parties.Single().Id, TestData.Now);
+
+        claim.RecordIntakeIssues(policy, TestData.Now);
+
+        Assert.Contains(claim.ValidationIssues, i => i.Code == ValidationIssueCodes.NoClaimant);
+    }
+
+    // BR-C-06: no policy is a Warning; without a policy there is no period to check (BR-C-02).
+    [Fact]
+    public void RecordIntakeIssues_NoPolicy_RecordsOnlyNoPolicyWarning()
+    {
+        var claim = CompleteClaim(policy: null);
+
+        claim.RecordIntakeIssues(policy: null, TestData.Now);
+
+        var issue = Assert.Single(claim.ValidationIssues);
+        Assert.Equal(ValidationIssueCodes.NoPolicyLinked, issue.Code);
+        Assert.Equal(ValidationSeverity.Warning, issue.Severity);
+        Assert.Equal("No policy linked. Policy must be associated before reserves can be set.", issue.Message);
+    }
+
+    // BR-C-02 over every spec 5.5 policy, with the test loss date 2026-06-13: only Harborview (ended 2026-05-31)
+    // and Archived Corp (ended 2021-12-31) don't cover it.
+    [Theory]
+    [InlineData("POL-2024-001001", false)]
+    [InlineData("POL-2024-001002", true)]
+    [InlineData("POL-2025-002001", false)]
+    [InlineData("POL-2025-002002", false)]
+    [InlineData("POL-2023-000099", true)]
+    public void RecordIntakeIssues_SpecPolicy_RecordsOutsidePeriodWarningOnlyWhenNotCovered(string policyNumber, bool expectWarning)
+    {
+        var policy = TestData.SpecPolicy(policyNumber);
+        var claim = CompleteClaim(policy);
+
+        claim.RecordIntakeIssues(policy, TestData.Now);
+
+        if (expectWarning)
+        {
+            var issue = Assert.Single(claim.ValidationIssues);
+            Assert.Equal(ValidationIssueCodes.LossDateOutsidePolicyPeriod, issue.Code);
+            Assert.Equal(ValidationSeverity.Warning, issue.Severity);
+            Assert.Equal("Loss date is outside the policy effective period.", issue.Message);
+        }
+        else
+        {
+            Assert.Empty(claim.ValidationIssues);
+        }
+    }
+
+    // BVA on Meridian's period (2024-01-01 to 2026-12-31, both days inclusive, UTC calendar dates).
+    [Theory]
+    [InlineData("2023-12-31T23:59:59Z", true)]
+    [InlineData("2024-01-01T00:00:00Z", false)]
+    [InlineData("2026-12-31T23:59:59Z", false)]
+    [InlineData("2027-01-01T00:00:00Z", true)]
+    public void RecordIntakeIssues_LossDateAtPolicyBoundary_RecordsWarningOnlyOutside(string lossDate, bool expectWarning)
+    {
+        var policy = TestData.MeridianPolicy();
+        var claim = Claim.Create(
+            TestData.ClaimNumber142,
+            policy,
+            ClaimSeverity.Standard,
+            TestData.Now,
+            DateTimeOffset.Parse(lossDate, CultureInfo.InvariantCulture),
+            TestData.ValidLossDescription,
+            null,
+            TestData.FireCode,
+            null,
+            null);
+        claim.AddParty(PartyRole.Claimant, PartyType.Person, "Jane", "Doe", null, ContactInfo.None, null, TestData.Now);
+        AddRiskObject(claim);
+
+        claim.RecordIntakeIssues(policy, TestData.Now);
+
+        Assert.Equal(expectWarning, claim.ValidationIssues.Any(i => i.Code == ValidationIssueCodes.LossDateOutsidePolicyPeriod));
+    }
+
+    // Spec 5.4: no risk objects is a Warning.
+    [Fact]
+    public void RecordIntakeIssues_NoRiskObjects_RecordsNoRiskObjectsWarning()
+    {
+        var policy = TestData.MeridianPolicy();
+        var claim = TestData.NewClaim(policy);
+        claim.AddParty(PartyRole.Claimant, PartyType.Person, "Jane", "Doe", null, ContactInfo.None, null, TestData.Now);
+
+        claim.RecordIntakeIssues(policy, TestData.Now);
+
+        var issue = Assert.Single(claim.ValidationIssues);
+        Assert.Equal(ValidationIssueCodes.NoRiskObjects, issue.Code);
+        Assert.Equal(ValidationSeverity.Warning, issue.Severity);
+    }
+
+    // Everything missing at once: every finding is recorded, each with its own event (spec 14.1 VALIDATION_ISSUE_ADDED).
+    [Fact]
+    public void RecordIntakeIssues_EverythingMissing_RecordsAllIssuesAndEvents()
+    {
+        var claim = TestData.NewClaim(policy: null);
+        claim.ClearDomainEvents();
+
+        claim.RecordIntakeIssues(policy: null, TestData.Now);
+
+        Assert.Equal(
+            [ValidationIssueCodes.NoClaimant, ValidationIssueCodes.NoPolicyLinked, ValidationIssueCodes.NoRiskObjects],
+            claim.ValidationIssues.Select(i => i.Code).ToArray());
+        Assert.Equal(3, claim.DomainEvents.OfType<ValidationIssueRaised>().Count());
+    }
+
+    [Fact]
+    public void RecordIntakeIssues_CalledTwice_DoesNotDuplicateOpenIssues()
+    {
+        var claim = TestData.NewClaim(policy: null);
+
+        claim.RecordIntakeIssues(policy: null, TestData.Now);
+        claim.RecordIntakeIssues(policy: null, TestData.Now);
+
+        Assert.Equal(3, claim.ValidationIssues.Count);
+    }
+
+    // The policy passed in must be the claim's own, or the checks would describe another policy.
+    [Fact]
+    public void RecordIntakeIssues_DifferentPolicy_Throws()
+    {
+        var claim = CompleteClaim(TestData.MeridianPolicy());
+
+        Assert.Throws<ArgumentException>(() => claim.RecordIntakeIssues(TestData.ArchivedPolicy(), TestData.Now));
+        Assert.Throws<ArgumentException>(() => claim.RecordIntakeIssues(policy: null, TestData.Now));
+    }
+
+    #endregion
+
+    private static Claim CompleteClaim(Policy? policy)
+    {
+        var claim = TestData.NewClaim(policy);
+        claim.AddParty(PartyRole.Claimant, PartyType.Person, "Jane", "Doe", null, ContactInfo.None, null, TestData.Now);
+        AddRiskObject(claim);
+        return claim;
+    }
+
+    private static void AddRiskObject(Claim claim) =>
+        claim.AddRiskObject(AssetType.Property, "Two-storey house", "Kitchen destroyed", null, isPrimary: true);
 }

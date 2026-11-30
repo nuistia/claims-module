@@ -6,8 +6,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Same JWT library that the API's JwtBearer 9.0.9 middleware uses to validate the tokens. -->
-    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.0.1" />
+    <!-- Same JWT library the API's JwtBearer middleware validates with. 8.14.0 because AutoMapper 15 requires it. -->
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.14.0" />
   </ItemGroup>
 
   <ItemGroup>

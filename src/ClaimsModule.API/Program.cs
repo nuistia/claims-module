@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Serialization;
 using ClaimsModule.API.Auth;
 using ClaimsModule.API.Correlation;
 using ClaimsModule.API.Errors;
@@ -15,7 +16,7 @@ builder.Logging.AddSimpleConsole(options => options.IncludeScopes = true);
 
 // The composition root (ARCHITECTURE.md, section 1): each layer registers its own services.
 builder.Services
-    .AddApplication()
+    .AddApplication(builder.Configuration["AutoMapper:LicenseKey"])
     .AddInfrastructure(builder.Configuration)
     .AddPersistence(builder.Configuration);
 
@@ -24,12 +25,15 @@ builder.Services.AddScoped<ICorrelationContext>(sp => sp.GetRequiredService<Corr
 
 builder.Services.AddClaimsAuthentication();
 
-builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
-    options.InvalidModelStateResponseFactory = context =>
-        new BadRequestObjectResult(ApiProblems.FromModelState(context.ModelState, context.HttpContext))
-        {
-            ContentTypes = { "application/problem+json" },
-        });
+builder.Services.AddControllers()
+    // Enums travel as names ("Open", "Claimant"), so the API and the Angular client read the same values.
+    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
+    .ConfigureApiBehaviorOptions(options =>
+        options.InvalidModelStateResponseFactory = context =>
+            new BadRequestObjectResult(ApiProblems.FromModelState(context.ModelState, context.HttpContext))
+            {
+                ContentTypes = { "application/problem+json" },
+            });
 
 // Error bodies for responses that have none, such as 401 and 403 from the auth middleware.
 builder.Services.AddProblemDetails(options =>

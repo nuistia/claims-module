@@ -54,9 +54,20 @@ internal sealed class UnitOfWork : IUnitOfWork
         ArgumentNullException.ThrowIfNull(work);
 
         var strategy = _dbContext.Database.CreateExecutionStrategy();
+        bool isRetry = false;
         await strategy.ExecuteAsync(
             async ct =>
             {
+                // A retry starts from a clean change tracker, so entities the failed attempt created (a claim with
+                // the number it was given, its audit entries) are not saved twice. The work therefore loads or
+                // creates everything it changes itself (decisions.md A22).
+                if (isRetry)
+                {
+                    _dbContext.ChangeTracker.Clear();
+                }
+
+                isRetry = true;
+
                 await using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
                 await work(ct);
                 await DispatchEventsAndSaveAsync(ct);
