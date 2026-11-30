@@ -1,0 +1,47 @@
+@use 'sass:map';
+
+// Claim status badge colours (spec 11.1): Draft grey, Open blue, UnderInvestigation orange,
+// PendingPayment purple, Closed green, Reopened amber, Withdrawn dark grey.
+// The spec names the hues; the exact shades are ours. Each status has a background and a text
+// colour with enough contrast. The same colours are used in the light and the dark theme, so a
+// status always looks the same.
+
+$status-colors: (
+  draft: (
+    background: #757575,
+    text: #ffffff,
+  ),
+  open: (
+    background: #1565c0,
+    text: #ffffff,
+  ),
+  under-investigation: (
+    background: #f57c00,
+    text: #000000,
+  ),
+  pending-payment: (
+    background: #6a1b9a,
+    text: #ffffff,
+  ),
+  closed: (
+    background: #2e7d32,
+    text: #ffffff,
+  ),
+  reopened: (
+    background: #ffb300,
+    text: #000000,
+  ),
+  withdrawn: (
+    background: #424242,
+    text: #ffffff,
+  ),
+);
+
+// Emits --status-<name>-bg and --status-<name>-text custom properties, so components can use
+// var(--status-open-bg) without importing this file.
+@mixin status-color-properties {
+  @each $name, $pair in $status-colors {
+    --status-#{$name}-bg: #{map.get($pair, background)};
+    --status-#{$name}-text: #{map.get($pair, text)};
+  }
+}

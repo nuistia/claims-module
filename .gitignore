@@ -1,7 +1,7 @@
 ## ---------------------------------------------------------------
 ## ClaimsModule .gitignore
 ## Covers: Visual Studio, JetBrains Rider, .NET build output,
-## secrets and private files. Angular/Node rules are added in Phase 4.
+## secrets and private files. Angular/Node rules are in web/claims-ui/.gitignore.
 ## ---------------------------------------------------------------
 
 ## ===== Private files (never commit) =====

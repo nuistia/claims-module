@@ -1,0 +1,24 @@
+@use 'tokens';
+
+.toolbar {
+  height: tokens.$toolbar-height;
+  padding: 0 tokens.$space-l;
+  border-bottom: tokens.$border-width solid var(--mat-sys-outline-variant);
+}
+
+.brand {
+  font: var(--mat-sys-title-large);
+  font-weight: tokens.$font-weight-heading;
+  color: var(--mat-sys-on-surface);
+  text-decoration: none;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.content {
+  max-width: tokens.$layout-content-max-width;
+  margin: 0 auto;
+  padding: tokens.$space-xl tokens.$space-l;
+}
