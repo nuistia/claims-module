@@ -1,7 +1,9 @@
 using ClaimsModule.Application.Abstractions.Audit;
+using ClaimsModule.Application.Abstractions.Identity;
 using ClaimsModule.Application.Abstractions.Persistence;
 using ClaimsModule.Persistence.Audit;
 using ClaimsModule.Persistence.ClaimNumbers;
+using ClaimsModule.Persistence.Identity;
 using ClaimsModule.Persistence.Interceptors;
 using ClaimsModule.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -17,7 +19,7 @@ public static class DependencyInjection
     public const string ConnectionStringName = "ClaimsDb";
 
     /// <summary>
-    /// Registers the DbContext, Unit of Work, repositories, claim-number generator and audit log service.
+    /// Registers the DbContext, Unit of Work, repositories, claim-number generator, audit log service and user directory.
     /// <c>ICurrentUser</c> is registered by Infrastructure, <c>ICorrelationContext</c> by the API and MediatR's
     /// <c>IPublisher</c> by Application.
     /// </summary>
@@ -41,6 +43,7 @@ public static class DependencyInjection
         services.AddScoped<IReserveComponentRepository, ReserveComponentRepository>();
         services.AddScoped<IClaimDocumentRepository, ClaimDocumentRepository>();
         services.AddScoped<IAuditLogService, AuditLogService>();
+        services.AddScoped<IUserDirectory, UserDirectory>();
 
         return services;
     }

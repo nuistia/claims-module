@@ -30,7 +30,7 @@ ClaimsModule.sln
 │   ├── ClaimsModule.Domain.Tests/      # xUnit: aggregates, value objects, transition table, boundary values
 │   ├── ClaimsModule.Persistence.Tests/ # xUnit: EF Core model conventions, seed data, migrations up to date (no database)
 │   ├── ClaimsModule.Application.Tests/ # xUnit: pipeline behaviours, audit handlers, validators, handlers (hand-written fakes)
-│   └── ClaimsModule.IntegrationTests/  # WebApplicationFactory + Testcontainers SQL Server
+│   └── ClaimsModule.IntegrationTests/  # API over HTTP: WebApplicationFactory + Testcontainers SQL Server (real migrations)
 ├── web/claims-ui/                      # Angular app
 ├── infra/                              # Bicep: main.bicep, main.bicepparam, modules/ (SQL, storage, Static Web App, App Service)
 ├── .github/workflows/ci.yml            # Build (warnings as errors) and tests on every pull request and push to dev/main
@@ -55,7 +55,7 @@ flowchart LR
 ```
 
 - **Domain** depends on nothing. Domain events implement `INotification` from the dependency-free `MediatR.Contracts` package, so Domain never references MediatR itself.
-- **Application** defines the ports it needs (`IClaimRepository`, `IUnitOfWork`, `IStorageService`, `IAuditLogService`, `IBackgroundJobScheduler`, `ICurrentUser`, `ICorrelationContext`, `IReadDbContext`). Persistence and Infrastructure implement them.
+- **Application** defines the ports it needs (`IClaimRepository`, `IUnitOfWork`, `IStorageService`, `IAuditLogService`, `IBackgroundJobScheduler`, `ICurrentUser`, `ICorrelationContext`, `IUserDirectory`, `IAccessTokenIssuer`, `IReadDbContext`). Persistence and Infrastructure implement them.
 - **API** is the only composition root. Each lower project exposes one `AddXxx(this IServiceCollection, IConfiguration)` extension method.
 - **Persistence vs Infrastructure:** the split is required by the assessment. Persistence owns everything EF Core. Infrastructure owns everything outside the process (Blob, Hangfire, identity).
 
@@ -385,8 +385,11 @@ sequenceDiagram
 
 ### 4.8 Authentication and authorisation
 
-- The dev/test token endpoint `POST /api/auth/token` issues a **real signed JWT** for the seeded mock users. The API validates it with the standard `JwtBearer` middleware.
-- Claims carried in the token: `sub`, `name`, `role`, `org`.
+- The dev/test token endpoint `POST /api/auth/token` (`{ userName }`, no password) issues a **real signed JWT** (HMAC-SHA256, 8 hours) for the seeded mock users; `GET /api/auth/me` returns the signed-in user. The API validates tokens with the standard `JwtBearer` middleware, with the inbound claim mapping turned off so the short names below are read back as they are.
+- Claims carried in the token: `sub`, `name`, `role`, `org`. Infrastructure's `CurrentUser` reads `sub` and `org` for the audit columns, audit entries and tenant filter.
+- Every endpoint requires a signed-in user (a fallback policy) unless it is marked `[AllowAnonymous]`; today that is only the token endpoint. Swagger stays open (decisions.md A19).
+- Sign-in looks the user up before there is an organisation to filter by, so that one query skips the global query filters and checks soft delete itself (decisions.md A17).
+- Settings: `Jwt:Issuer`, `Jwt:Audience`, `Jwt:SigningKey` (at least 32 characters; user secrets locally, an app setting in Azure) and `Jwt:ExpiryMinutes`. They are validated at start-up, so a missing key stops the app instead of failing the first sign-in.
 - Policies: `CanApproveReserves` (Supervisor, Manager) and `CanReopenClaims` (Supervisor, Manager).
 - Amount-level authority (supervisor up to $100k) is a **domain** rule, not an endpoint policy, because it depends on the transaction's data.
 
@@ -409,9 +412,10 @@ sequenceDiagram
   | anything else | 500, without exposing details |
 
 - The `errors` object groups messages by field: an `Error` with a `Field` (for example `LossDate`, set by `ValidationBehaviour` or by `Error.ForField`) goes under that name, any other error under its `Code` (decisions.md A12).
-- Every response includes a `traceId`.
+- A body that MVC can't bind (for example malformed JSON) returns **400** in the same shape, with `type: "BadRequest"` (decisions.md A18). Responses without a body of their own, such as 401 and 403 from the auth middleware, get a standard problem body through `UseStatusCodePages`.
+- Every error response includes a `traceId`.
 - **Correlation ID:** middleware reads `X-Correlation-ID` or generates one, adds it to the logging scope and exposes it through `ICorrelationContext`; `IAuditLogService` stamps it, with the acting user, on every audit entry in that request (decisions.md A14).
-- Structured logging through `ILogger` with Serilog sinks: console, plus Application Insights in Azure.
+- Logging uses the built-in `ILogger` console provider with scopes on, so every line carries the correlation id (decisions.md A16). App Service collects the console output.
 
 ### 4.10 Idempotency-Key header _(Phase 3)_
 

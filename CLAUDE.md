@@ -39,7 +39,7 @@ Source documents (read them before you design anything):
 ### Before opening a pull request
 
 1. `dotnet build ClaimsModule.sln` gives 0 warnings and 0 errors.
-2. Every test project with tests passes (today: `ClaimsModule.Domain.Tests`, `ClaimsModule.Persistence.Tests`, `ClaimsModule.Application.Tests`).
+2. Every test project with tests passes (today: all four: Domain, Persistence, Application and Integration tests; `dotnet test ClaimsModule.sln` runs them all and needs Docker).
 3. Docs audit: read `README.md`, `ARCHITECTURE.md`, `CLAUDE.md`, `docs/decisions.md`, `docs/ai-corrections.md` and `docs/azure-setup.md` end to end against the code and fix anything stale, wrong or missing (project tree, commands, versions, names, counts, status lines, decision references). `README.md` stays free of internal references (phase numbers, rule or decision ids).
 4. Squash the branch into one commit (Conventional Commits summary, short body).
 5. Write a concise PR description: summary, testing, notes.
@@ -125,11 +125,14 @@ Rules:
 ## Commands
 
 - Build: `dotnet build ClaimsModule.sln` (must give 0 warnings; CI treats warnings as errors)
-- CI: `.github/workflows/ci.yml` runs restore, a Release build with warnings as errors, and the Domain, Persistence and Application tests on every pull request and push to `dev` and `main`. When a placeholder test project gets tests, add it to the workflow.
+- CI: `.github/workflows/ci.yml` runs restore, a Release build with warnings as errors, and the Domain, Persistence, Application and Integration tests on every pull request and push to `dev` and `main`. A new test project must be added to the workflow.
 - Domain tests: `dotnet test tests/ClaimsModule.Domain.Tests`
 - Persistence model tests (no database needed): `dotnet test tests/ClaimsModule.Persistence.Tests`
 - Application tests (pipeline behaviours, audit handlers): `dotnet test tests/ClaimsModule.Application.Tests`
-- (`ClaimsModule.IntegrationTests` is an empty placeholder without the test SDK yet, so `dotnet test ClaimsModule.sln` fails on it.)
+- Integration tests (API over HTTP against a throwaway SQL Server container, needs Docker running): `dotnet test tests/ClaimsModule.IntegrationTests`
+- All tests: `dotnet test ClaimsModule.sln`
+- JWT signing key for local runs: `dotnet user-secrets set "Jwt:SigningKey" "<at least 32 characters>" --project src/ClaimsModule.API`
+- Run the API: `dotnet run --project src/ClaimsModule.API` (Swagger at http://localhost:5080/swagger)
 - Local database: `docker compose up -d` (SQL Server 2022 on port 1433; sa password in the git-ignored `.env`, template in `.env.example`)
 - Connection string: `dotnet user-secrets set "ConnectionStrings:ClaimsDb" "<connection string>" --project src/ClaimsModule.API` (the design-time factory reads the same secrets; the `ConnectionStrings__ClaimsDb` environment variable overrides them)
 - EF tool: `dotnet tool restore` (pinned in `.config/dotnet-tools.json`)

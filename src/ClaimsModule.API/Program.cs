@@ -1,3 +1,79 @@
+using System.Diagnostics.CodeAnalysis;
+using ClaimsModule.API.Auth;
+using ClaimsModule.API.Correlation;
+using ClaimsModule.API.Errors;
+using ClaimsModule.Application;
+using ClaimsModule.Application.Abstractions;
+using ClaimsModule.Infrastructure;
+using ClaimsModule.Persistence;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.OpenApi.Models;
+
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Logging.AddSimpleConsole(options => options.IncludeScopes = true);
+
+// The composition root (ARCHITECTURE.md, section 1): each layer registers its own services.
+builder.Services
+    .AddApplication()
+    .AddInfrastructure(builder.Configuration)
+    .AddPersistence(builder.Configuration);
+
+builder.Services.AddScoped<CorrelationContext>();
+builder.Services.AddScoped<ICorrelationContext>(sp => sp.GetRequiredService<CorrelationContext>());
+
+builder.Services.AddClaimsAuthentication();
+
+builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
+    options.InvalidModelStateResponseFactory = context =>
+        new BadRequestObjectResult(ApiProblems.FromModelState(context.ModelState, context.HttpContext))
+        {
+            ContentTypes = { "application/problem+json" },
+        });
+
+// Error bodies for responses that have none, such as 401 and 403 from the auth middleware.
+builder.Services.AddProblemDetails(options =>
+    options.CustomizeProblemDetails = context =>
+        context.ProblemDetails.Extensions["traceId"] = ApiProblems.TraceId(context.HttpContext));
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new OpenApiInfo { Title = "ClaimsModule API", Version = "v1" });
+    options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, "ClaimsModule.API.xml"));
+
+    var bearer = new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "Get a token from POST /api/auth/token (handler, supervisor or manager), then paste it here.",
+        Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" },
+    };
+    options.AddSecurityDefinition("Bearer", bearer);
+    options.AddSecurityRequirement(new OpenApiSecurityRequirement { [bearer] = [] });
+});
+
 var app = builder.Build();
-app.Run();
+
+// Correlation first, so every log line below, including unhandled exceptions, carries the id.
+app.UseMiddleware<CorrelationIdMiddleware>();
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+
+// Swagger stays on in every environment: reviewers use it against the deployed API (decisions.md A19).
+app.UseSwagger();
+app.UseSwaggerUI();
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapControllers();
+
+await app.RunAsync();
+
+/// <summary>Public so the integration tests can start the API through <c>WebApplicationFactory&lt;Program&gt;</c>.</summary>
+[SuppressMessage("Maintainability", "CA1515:Consider making public types internal", Justification = "WebApplicationFactory<Program> needs a public entry point type.")]
+public partial class Program;
