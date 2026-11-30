@@ -4,9 +4,9 @@ using ClaimsModule.API.Auth;
 using ClaimsModule.API.Correlation;
 using ClaimsModule.API.Errors;
 using ClaimsModule.Application;
-using ClaimsModule.Application.Abstractions;
 using ClaimsModule.Infrastructure;
 using ClaimsModule.Persistence;
+using Hangfire;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.OpenApi.Models;
 
@@ -19,9 +19,6 @@ builder.Services
     .AddApplication(builder.Configuration["AutoMapper:LicenseKey"])
     .AddInfrastructure(builder.Configuration)
     .AddPersistence(builder.Configuration);
-
-builder.Services.AddScoped<CorrelationContext>();
-builder.Services.AddScoped<ICorrelationContext>(sp => sp.GetRequiredService<CorrelationContext>());
 
 builder.Services.AddClaimsAuthentication();
 
@@ -75,6 +72,15 @@ app.UseSwaggerUI();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+
+// The Hangfire dashboard, Managers only (decisions.md B23); the endpoint policy replaces Hangfire's local-only check.
+app.MapHangfireDashboard(HangfireDashboard.Path, new DashboardOptions
+{
+    Authorization = [],
+    AsyncAuthorization = [],
+    DashboardTitle = HangfireDashboard.Title,
+    AppPath = null,
+}).RequireAuthorization(AuthorizationPolicies.CanViewBackgroundJobs);
 
 await app.RunAsync();
 

@@ -890,4 +890,77 @@ public class ReserveWorkflowTests
     }
 
     #endregion
+
+    #region RetryPosting tests
+
+    // Spec 11.3: a Failed posting can be queued again with the same key; only the posting state moves.
+    [Fact]
+    public void RetryPosting_Failed_QueuesAgainWithSameKey()
+    {
+        var scenario = new ReserveScenario();
+        var approved = scenario.Submitted(5_000m);
+        MarkPostingFailed(approved);
+        scenario.Component.ClearDomainEvents();
+        int claimVersion = scenario.Claim.ReserveVersion;
+
+        var result = scenario.Component.RetryPosting(approved.Id, TestData.HandlerId, TestData.Now);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(PostingStatus.Pending, approved.PostingStatus);
+        Assert.Equal(5_000m, scenario.Component.CurrentAmount);
+        Assert.Equal(claimVersion, scenario.Claim.ReserveVersion);
+        var retried = Assert.IsType<ReserveTransactionPostingRetried>(Assert.Single(scenario.Component.DomainEvents));
+        Assert.Equal(approved.IdempotencyKey, retried.IdempotencyKey);
+        Assert.Equal(TestData.HandlerId, retried.RequestedByUserId);
+    }
+
+    // Only Failed has a retry button: Pending (queued), Posted (done) and NotApplicable (pending approval) can't retry.
+    [Theory]
+    [InlineData(PostingStatus.Pending)]
+    [InlineData(PostingStatus.Posted)]
+    [InlineData(PostingStatus.NotApplicable)]
+    public void RetryPosting_NotFailed_FailsWithoutEvent(PostingStatus postingStatus)
+    {
+        var scenario = new ReserveScenario();
+        var transaction = postingStatus == PostingStatus.NotApplicable ? scenario.Submitted(50_000m) : scenario.Submitted(5_000m);
+        SetPostingStatus(transaction, postingStatus);
+        scenario.Component.ClearDomainEvents();
+
+        var result = scenario.Component.RetryPosting(transaction.Id, TestData.HandlerId, TestData.Now);
+
+        Assert.Equal("Reserve.Posting.NotFailed", result.Error.Code);
+        Assert.Equal(ErrorType.BusinessRule, result.Error.Type);
+        Assert.Equal(postingStatus, transaction.PostingStatus);
+        Assert.Empty(scenario.Component.DomainEvents);
+    }
+
+    [Fact]
+    public void RetryPosting_UnknownTransaction_FailsNotFound()
+    {
+        var scenario = new ReserveScenario();
+
+        var result = scenario.Component.RetryPosting(Guid.NewGuid(), TestData.HandlerId, TestData.Now);
+
+        Assert.Equal(ErrorType.NotFound, result.Error.Type);
+    }
+
+    // The transaction was approved before the claim was locked, so its posting may still be retried.
+    [Fact]
+    public void RetryPosting_LockedClaim_Succeeds()
+    {
+        var scenario = new ReserveScenario();
+        var approved = scenario.Submitted(5_000m);
+        MarkPostingFailed(approved);
+        scenario.WithLockedClaim(ClaimStatus.Closed);
+
+        Assert.True(scenario.Component.RetryPosting(approved.Id, TestData.HandlerId, TestData.Now).IsSuccess);
+    }
+
+    /// <summary>The GL failure job sets Failed with a conditional update in the database; this does the same in memory.</summary>
+    private static void MarkPostingFailed(ReserveTransaction transaction) => SetPostingStatus(transaction, PostingStatus.Failed);
+
+    private static void SetPostingStatus(ReserveTransaction transaction, PostingStatus status) =>
+        typeof(ReserveTransaction).GetProperty(nameof(ReserveTransaction.PostingStatus))!.SetValue(transaction, status);
+
+    #endregion
 }

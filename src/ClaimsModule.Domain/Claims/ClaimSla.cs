@@ -11,6 +11,9 @@ public static class ClaimSla
 {
     public static readonly TimeSpan BreachAfter = TimeSpan.FromHours(48);
 
+    /// <summary>At most one <c>SLA_BREACH_DETECTED</c> entry per claim in this period (spec 12.2, idempotency).</summary>
+    public static readonly TimeSpan BreachEntryInterval = TimeSpan.FromHours(24);
+
     /// <summary>Only Draft and Open claims are watched (spec 12.2).</summary>
     public static bool AppliesTo(ClaimStatus status) => status is ClaimStatus.Draft or ClaimStatus.Open;
 

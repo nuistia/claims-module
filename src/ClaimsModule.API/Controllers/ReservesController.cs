@@ -5,6 +5,7 @@ using ClaimsModule.Application.Reserves.ApproveReserve;
 using ClaimsModule.Application.Reserves.GetClaimReserves;
 using ClaimsModule.Application.Reserves.RejectReserve;
 using ClaimsModule.Application.Reserves.RetractReserve;
+using ClaimsModule.Application.Reserves.RetryPosting;
 using ClaimsModule.Application.Reserves.SetReserveLimitOverride;
 using ClaimsModule.Application.Reserves.SubmitReserve;
 using ClaimsModule.Domain.Common.Results;
@@ -16,8 +17,9 @@ using Microsoft.AspNetCore.Mvc;
 namespace ClaimsModule.API.Controllers;
 
 /// <summary>
-/// Reserves of a claim (spec 10.2): submit, adjust, approve, reject and retract transactions, read the summary and
-/// history, and set the Manager's $10M override. Reserves are event-sourced: every change is a new transaction.
+/// Reserves of a claim (spec 10.2): submit, adjust, approve, reject and retract transactions, retry a failed GL posting,
+/// read the summary and history, and set the Manager's $10M override. Reserves are event-sourced: every change is a
+/// new transaction.
 /// </summary>
 [Route("api/claims/{claimId:guid}")]
 public sealed class ReservesController : ApiControllerBase
@@ -107,6 +109,18 @@ public sealed class ReservesController : ApiControllerBase
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Retract(Guid claimId, Guid txnId, CancellationToken cancellationToken) =>
         OkOrProblem(await Sender.Send(new RetractReserveCommand(claimId, txnId), cancellationToken));
+
+    /// <summary>
+    /// Queues a failed GL posting again, with the same idempotency key (the retry button on a Failed posting). Only a
+    /// transaction whose posting status is Failed can be retried; any other returns 422.
+    /// </summary>
+    [HttpPost("reserves/{txnId:guid}/retry-posting")]
+    [ProducesResponseType<ReserveTransactionDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> RetryPosting(Guid claimId, Guid txnId, CancellationToken cancellationToken) =>
+        OkOrProblem(await Sender.Send(new RetryGlPostingCommand(claimId, txnId), cancellationToken));
 
     /// <summary>A Manager lets the claim's reserves total more than $10M. Setting it again changes nothing.</summary>
     [HttpPut("reserve-limit-override")]

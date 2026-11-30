@@ -591,13 +591,17 @@ public class ReserveEndpointsTests
     [Fact]
     public async Task Options_ConfiguredLimits_AreUsed()
     {
-        using var factory = _factory.WithWebHostBuilder(builder => builder.UseSetting("ReserveAuthority:AutoApprovalLimit", "500"));
-        using var handler = await factory.CreateClient().SignInAsAsync("handler");
-        var claimId = await CreateClaimWithPolicyAsync(handler);
+        JsonElement transaction;
+        using (var factory = _factory.WithWebHostBuilder(builder => builder.UseSetting("ReserveAuthority:AutoApprovalLimit", "500")))
+        {
+            using var handler = await factory.CreateClient().SignInAsAsync("handler");
+            var claimId = await CreateClaimWithPolicyAsync(handler);
 
-        using var response = await SubmitAsync(handler, claimId, "Indemnity", 500.01m);
+            using var response = await SubmitAsync(handler, claimId, "Indemnity", 500.01m);
+            transaction = (await response.ReadJsonAsync()).GetProperty("transaction").Clone();
+        }
 
-        var transaction = (await response.ReadJsonAsync()).GetProperty("transaction");
+        _factory.RestoreHangfireGlobals();
         Assert.Equal("Supervisor", transaction.GetProperty("requiredAuthority").GetString());
     }
 
@@ -608,9 +612,13 @@ public class ReserveEndpointsTests
     [InlineData("ReserveAuthority:AutoApprovalLimit", "-1")]
     public void Options_InvalidLimits_FailAtStartup(string key, string value)
     {
-        using var factory = _factory.WithWebHostBuilder(builder => builder.UseSetting(key, value));
+        OptionsValidationException error;
+        using (var factory = _factory.WithWebHostBuilder(builder => builder.UseSetting(key, value)))
+        {
+            error = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+        }
 
-        var error = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+        _factory.RestoreHangfireGlobals();
         Assert.Contains(ReserveAuthorityOptions.InvalidLimitsMessage, error.Message, StringComparison.Ordinal);
     }
 

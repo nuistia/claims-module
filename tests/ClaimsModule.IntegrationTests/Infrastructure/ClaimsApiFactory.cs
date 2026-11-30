@@ -1,9 +1,13 @@
 using ClaimsModule.Persistence;
+using Hangfire;
+using Hangfire.AspNetCore;
+using Hangfire.SqlServer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Testcontainers.MsSql;
 
 namespace ClaimsModule.IntegrationTests.Infrastructure;
@@ -27,7 +31,22 @@ public sealed class ClaimsApiFactory : WebApplicationFactory<Program>, IAsyncLif
 
         await using var scope = Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<ClaimsDbContext>().Database.MigrateAsync();
+
+        // The API's Hangfire storage first met the database before the migrations created it, so the Hangfire schema
+        // is installed here. In Azure the database exists before the API starts, and Hangfire installs it itself.
+        await using var connection = new SqlConnection(ConnectionString());
+        SqlServerObjectsInstaller.Install(connection);
     }
+
+    /// <summary>
+    /// Hangfire keeps its storage and log provider in static configuration. A host made with <c>WithWebHostBuilder</c>
+    /// replaces them with its own and leaves them pointing at its disposed services, so a test that starts one calls
+    /// this afterwards to point Hangfire back at this host.
+    /// </summary>
+    public void RestoreHangfireGlobals() =>
+        GlobalConfiguration.Configuration
+            .UseStorage(Services.GetRequiredService<JobStorage>())
+            .UseLogProvider(new AspNetCoreLogProvider(Services.GetRequiredService<ILoggerFactory>()));
 
     public new async Task DisposeAsync()
     {
@@ -49,5 +68,8 @@ public sealed class ClaimsApiFactory : WebApplicationFactory<Program>, IAsyncLif
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:ClaimsDb", ConnectionString());
         builder.UseSetting("Jwt:SigningKey", TestSigningKey);
+
+        // No Hangfire server: jobs are queued in the test database, and each test runs the ones it checks itself.
+        builder.UseSetting("Hangfire:ServerEnabled", bool.FalseString);
     }
 }

@@ -36,4 +36,7 @@ public static class AuditEventTypes
     public const string GlPostingSimulated = "GL_POSTING_SIMULATED";
     public const string GlPostingFailed = "GL_POSTING_FAILED";
     public const string SlaBreachDetected = "SLA_BREACH_DETECTED";
+
+    /// <summary>Not in spec 14.1: a user queued a failed GL posting again (spec 11.3 retry button).</summary>
+    public const string GlPostingRetryRequested = "GL_POSTING_RETRY_REQUESTED";
 }

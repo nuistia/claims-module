@@ -2,6 +2,7 @@ using ClaimsModule.Application.Abstractions.Persistence;
 using ClaimsModule.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ClaimsModule.Persistence;
 
@@ -13,17 +14,30 @@ namespace ClaimsModule.Persistence;
 /// <remarks>
 /// The whole transaction runs inside EF Core's execution strategy, so a transient Azure SQL failure retries
 /// all of it. Changes are accepted only after the commit, so a retry saves them again.
-/// Enqueuing jobs after the commit (<c>IPostCommitHandler</c>) arrives with the background jobs.
+/// After the commit, the <see cref="IPostCommitHandler"/>s get every event of that commit; they queue the GL posting
+/// jobs (decisions.md A4). A handler failure is logged, not thrown: the data is already committed, and the recovery
+/// job queues any posting that was missed.
 /// </remarks>
-internal sealed class UnitOfWork : IUnitOfWork
+internal sealed partial class UnitOfWork : IUnitOfWork
 {
     private readonly ClaimsDbContext _dbContext;
     private readonly IPublisher _publisher;
+    private readonly IEnumerable<IPostCommitHandler> _postCommitHandlers;
+    private readonly ILogger<UnitOfWork> _logger;
 
-    public UnitOfWork(ClaimsDbContext dbContext, IPublisher publisher)
+    /// <summary>The events dispatched in the current transaction, handed to the post-commit handlers after it commits.</summary>
+    private readonly List<IDomainEvent> _dispatchedEvents = [];
+
+    public UnitOfWork(
+        ClaimsDbContext dbContext,
+        IPublisher publisher,
+        IEnumerable<IPostCommitHandler> postCommitHandlers,
+        ILogger<UnitOfWork> logger)
     {
         _dbContext = dbContext;
         _publisher = publisher;
+        _postCommitHandlers = postCommitHandlers;
+        _logger = logger;
     }
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
@@ -46,6 +60,7 @@ internal sealed class UnitOfWork : IUnitOfWork
             cancellationToken);
 
         _dbContext.ChangeTracker.AcceptAllChanges();
+        await RunPostCommitHandlersAsync(cancellationToken);
         return saved;
     }
 
@@ -64,6 +79,7 @@ internal sealed class UnitOfWork : IUnitOfWork
                 if (isRetry)
                 {
                     _dbContext.ChangeTracker.Clear();
+                    _dispatchedEvents.Clear();
                 }
 
                 isRetry = true;
@@ -76,6 +92,7 @@ internal sealed class UnitOfWork : IUnitOfWork
             cancellationToken);
 
         _dbContext.ChangeTracker.AcceptAllChanges();
+        await RunPostCommitHandlersAsync(cancellationToken);
     }
 
     /// <summary>
@@ -104,8 +121,42 @@ internal sealed class UnitOfWork : IUnitOfWork
             {
                 await _publisher.Publish(domainEvent, cancellationToken);
             }
+
+            _dispatchedEvents.AddRange(domainEvents);
         }
 
         return await _dbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, cancellationToken);
     }
+
+    /// <summary>
+    /// Hands the committed events to the post-commit handlers. A failure must not fail the request, because the
+    /// change is already committed: it is logged, and the GL posting recovery job queues what was missed.
+    /// </summary>
+    private async Task RunPostCommitHandlersAsync(CancellationToken cancellationToken)
+    {
+        if (_dispatchedEvents.Count == 0)
+        {
+            return;
+        }
+
+        var committedEvents = _dispatchedEvents.ToList();
+        _dispatchedEvents.Clear();
+
+        foreach (var handler in _postCommitHandlers)
+        {
+            try
+            {
+                await handler.HandleAsync(committedEvents, cancellationToken);
+            }
+#pragma warning disable CA1031 // Any failure after the commit is logged; the recovery job covers it (decisions.md A4).
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                LogPostCommitHandlerFailed(exception, handler.GetType().Name);
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Post-commit handler {Handler} failed; the recovery job will catch up.")]
+    private partial void LogPostCommitHandlerFailed(Exception exception, string handler);
 }

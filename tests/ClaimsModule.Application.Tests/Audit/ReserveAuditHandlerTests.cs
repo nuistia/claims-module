@@ -21,6 +21,7 @@ public class ReserveAuditHandlerTests
     private static readonly Guid TransactionId = Guid.NewGuid();
     private static readonly Guid UserId = Guid.NewGuid();
     private static readonly DateTimeOffset OccurredAt = new(2026, 11, 30, 10, 15, 0, TimeSpan.Zero);
+    private static readonly string IdempotencyKey = PostingIdempotencyKey.Create(ComponentId, 1);
 
     private readonly FakeAuditLogService _auditLog = new();
 
@@ -56,7 +57,7 @@ public class ReserveAuditHandlerTests
     public async Task AutoApproved_WritesReserveAutoApprovedWithBalances()
     {
         await new ReserveTransactionAutoApprovedAuditHandler(_auditLog).Handle(
-            new ReserveTransactionAutoApproved(ClaimId, ComponentId, TransactionId, 4_000m, 10_000m, OccurredAt), default);
+            new ReserveTransactionAutoApproved(ClaimId, ComponentId, TransactionId, IdempotencyKey, 4_000m, 10_000m, OccurredAt), default);
 
         var entry = AssertSingleTransactionEntry(AuditEventTypes.ReserveAutoApproved);
         Assert.Equal(6_000m, Parse(entry.OldValue).GetProperty("balance").GetDecimal());
@@ -72,11 +73,26 @@ public class ReserveAuditHandlerTests
     public async Task Approved_WritesReserveApprovedWithBalances()
     {
         await new ReserveTransactionApprovedAuditHandler(_auditLog).Handle(
-            new ReserveTransactionApproved(ClaimId, ComponentId, TransactionId, -20_000m, 30_000m, UserId, OccurredAt), default);
+            new ReserveTransactionApproved(ClaimId, ComponentId, TransactionId, IdempotencyKey, -20_000m, 30_000m, UserId, OccurredAt), default);
 
         var entry = AssertSingleTransactionEntry(AuditEventTypes.ReserveApproved);
         Assert.Equal(50_000m, Parse(entry.OldValue).GetProperty("balance").GetDecimal());
         Assert.Equal(30_000m, Parse(entry.NewValue).GetProperty("balance").GetDecimal());
+    }
+
+    #endregion
+
+    #region ReserveTransactionPostingRetriedAuditHandler tests
+
+    // Spec 11.3 retry button; our audit type, linked to the transaction, with its posting key.
+    [Fact]
+    public async Task PostingRetried_WritesRetryRequestedWithIdempotencyKey()
+    {
+        await new ReserveTransactionPostingRetriedAuditHandler(_auditLog).Handle(
+            new ReserveTransactionPostingRetried(ClaimId, ComponentId, TransactionId, IdempotencyKey, UserId, OccurredAt), default);
+
+        var entry = AssertSingleTransactionEntry(AuditEventTypes.GlPostingRetryRequested);
+        Assert.Equal(IdempotencyKey, Parse(entry.NewValue).GetProperty("idempotencyKey").GetString());
     }
 
     #endregion

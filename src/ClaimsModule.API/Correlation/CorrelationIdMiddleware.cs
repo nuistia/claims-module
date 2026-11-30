@@ -1,3 +1,4 @@
+using ClaimsModule.Infrastructure.Correlation;
 namespace ClaimsModule.API.Correlation;
 
 /// <summary>
