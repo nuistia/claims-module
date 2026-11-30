@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using ClaimsModule.Application.Abstractions;
+using ClaimsModule.Domain.Users.Enums;
 using Microsoft.AspNetCore.Http;
 
 namespace ClaimsModule.Infrastructure.Identity;
@@ -15,6 +16,12 @@ internal sealed class CurrentUser : ICurrentUser
     }
 
     public Guid? UserId => ReadGuid(ClaimsModuleClaimTypes.Subject);
+
+    public UserRole? Role =>
+        Enum.TryParse<UserRole>(_httpContextAccessor.HttpContext?.User.FindFirstValue(ClaimsModuleClaimTypes.Role), out var role)
+        && Enum.IsDefined(role)
+            ? role
+            : null;
 
     /// <remarks>
     /// Only tenant-filtered reads and new rows ask for it. Both happen after sign-in, so a missing claim is a

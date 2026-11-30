@@ -1,5 +1,6 @@
 using ClaimsModule.Application.Claims.AcknowledgeValidationIssue;
 using ClaimsModule.Application.Claims.AddParty;
+using ClaimsModule.Application.Claims.ChangeStatus;
 using ClaimsModule.Application.Claims.CreateClaim;
 using ClaimsModule.Application.Claims.GetClaimDetail;
 using ClaimsModule.Application.Claims.LinkPolicy;
@@ -9,6 +10,7 @@ using ClaimsModule.Application.Claims.UpdateNotes;
 using ClaimsModule.Application.Claims.ValidateClaim;
 using ClaimsModule.Application.Claims.WaiveValidationIssue;
 using ClaimsModule.Application.Common;
+using ClaimsModule.Domain.Claims.Enums;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
@@ -129,6 +131,25 @@ public sealed class ClaimsController : ApiControllerBase
         ArgumentNullException.ThrowIfNull(request);
         return NoContentOrProblem(await Sender.Send(new WaiveValidationIssueCommand(id, issueId, request.Reason), cancellationToken));
     }
+
+    /// <summary>
+    /// Moves the claim to another status along the state machine. A move that isn't allowed gives 422 with the valid
+    /// next statuses; failed conditions give 422 listing all of them. Reopened reopens a Closed claim straight to Open
+    /// and needs a Supervisor or Manager. Closing a claim whose reserves still hold a balance needs
+    /// <c>confirmOpenReserves: true</c> and a reason.
+    /// </summary>
+    [HttpPut("{id:guid}/status")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> ChangeStatus(Guid id, ChangeStatusRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return NoContentOrProblem(await Sender.Send(
+            new ChangeClaimStatusCommand(id, request.TargetStatus, request.Reason, request.ConfirmOpenReserves), cancellationToken));
+    }
 }
 
 /// <summary>Response of <c>POST /api/claims/{id}/parties</c>.</summary>
@@ -136,6 +157,12 @@ public sealed record AddedPartyDto(Guid PartyId);
 
 /// <summary>Body of <c>PUT /api/claims/{id}/policy</c>. Nullable so a missing value reaches the validator (422).</summary>
 public sealed record LinkPolicyRequest(Guid? PolicyId);
+
+/// <summary>
+/// Body of <c>PUT /api/claims/{id}/status</c> (spec 10.1: <c>{ targetStatus, reason? }</c>, plus the CC-04 confirmation).
+/// The status is nullable so a missing value reaches the validator (422).
+/// </summary>
+public sealed record ChangeStatusRequest(ClaimStatus? TargetStatus, string? Reason, bool ConfirmOpenReserves = false);
 
 /// <summary>Body of <c>PUT /api/claims/{id}/notes</c>.</summary>
 public sealed record UpdateNotesRequest(string? Notes);

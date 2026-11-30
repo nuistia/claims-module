@@ -29,4 +29,11 @@ public static class ClaimStatusTransitionRules
         (ClaimStatus.Closed, ClaimStatus.Reopened, UserRole.Supervisor),
         (ClaimStatus.Reopened, ClaimStatus.Open, UserRole.Handler),
     ];
+
+    /// <summary>Whether the state machine allows a move from <paramref name="from"/> to <paramref name="to"/>.</summary>
+    public static bool IsAllowed(ClaimStatus from, ClaimStatus to) => All.Any(t => t.From == from && t.To == to);
+
+    /// <summary>The statuses a claim in <paramref name="from"/> may move to, in the order of the spec's table.</summary>
+    public static IReadOnlyList<ClaimStatus> NextStatuses(ClaimStatus from) =>
+        All.Where(t => t.From == from).Select(t => t.To).ToList();
 }

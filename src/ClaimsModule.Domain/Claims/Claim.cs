@@ -12,7 +12,8 @@ namespace ClaimsModule.Domain.Claims;
 /// </summary>
 /// <remarks>
 /// Reserves (<see cref="Reserves.ReserveComponent"/>) and documents are separate aggregates that point here by
-/// <see cref="Entity.Id"/>. Status transitions and the reserve limit override are added with their commands.
+/// <see cref="Entity.Id"/>. The reserve limit override is added with its command. A Closed or Withdrawn claim is locked:
+/// it can only be reopened (Closed), not edited.
 /// </remarks>
 public sealed class Claim : AggregateRoot
 {
@@ -95,6 +96,14 @@ public sealed class Claim : AggregateRoot
 
     public bool HasActiveClaimant => _parties.Exists(p => p.IsActive && p.PartyRole == PartyRole.Claimant);
 
+    /// <summary>Closed and Withdrawn claims can't be edited (decisions.md B14).</summary>
+    public bool IsLocked => Status is ClaimStatus.Closed or ClaimStatus.Withdrawn;
+
+    /// <summary>The statuses this claim may move to next (spec 4.2). Reopened stands for the whole reopen.</summary>
+    public IReadOnlyList<ClaimStatus> ValidNextStatuses => ClaimStatusTransitionRules.NextStatuses(Status);
+
+    private bool HasOpenCriticalIssue => _validationIssues.Exists(i => i.IsOpen && i.Severity == ValidationSeverity.Critical);
+
     /// <summary>
     /// Records a new claim in Draft (FNOL). Parties and risk objects are added afterwards, in the same transaction.
     /// </summary>
@@ -143,6 +152,11 @@ public sealed class Claim : AggregateRoot
         string? notes,
         DateTimeOffset now)
     {
+        if (IsLocked)
+        {
+            return ClaimErrors.Locked;
+        }
+
         var created = ClaimParty.Create(Id, role, type, firstName, lastName, companyName, contact, notes);
         if (created.IsFailure)
         {
@@ -168,6 +182,11 @@ public sealed class Claim : AggregateRoot
     /// </summary>
     public Result RemoveParty(Guid partyId, DateTimeOffset now)
     {
+        if (IsLocked)
+        {
+            return ClaimErrors.Locked;
+        }
+
         var party = _parties.Find(p => p.Id == partyId && p.IsActive);
         if (party is null)
         {
@@ -208,6 +227,11 @@ public sealed class Claim : AggregateRoot
     {
         ArgumentNullException.ThrowIfNull(policy);
 
+        if (IsLocked)
+        {
+            return ClaimErrors.Locked;
+        }
+
         if (HasPolicy)
         {
             return ClaimErrors.PolicyAlreadyLinked;
@@ -232,8 +256,13 @@ public sealed class Claim : AggregateRoot
     }
 
     /// <summary>Replaces the claim notes (spec 11.3, Overview tab). Blank text clears them; nothing changes if equal.</summary>
-    public void UpdateNotes(string? notes, DateTimeOffset now)
+    public Result UpdateNotes(string? notes, DateTimeOffset now)
     {
+        if (IsLocked)
+        {
+            return ClaimErrors.Locked;
+        }
+
         var newNotes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
         if (newNotes?.Length > NotesMaxLength)
         {
@@ -242,12 +271,13 @@ public sealed class Claim : AggregateRoot
 
         if (string.Equals(newNotes, Notes, StringComparison.Ordinal))
         {
-            return;
+            return Result.Success();
         }
 
         var oldNotes = Notes;
         Notes = newNotes;
         RaiseDomainEvent(new ClaimNotesUpdated(Id, oldNotes, newNotes, now));
+        return Result.Success();
     }
 
     /// <summary>
@@ -255,6 +285,83 @@ public sealed class Claim : AggregateRoot
     /// transaction as the reserve change, so the claim's row version moves with it.
     /// </summary>
     public void RecordReserveChange() => ReserveVersion++;
+
+    /// <summary>
+    /// Moves the claim to <paramref name="targetStatus"/> along the state machine (spec 4.2, BR-ST-01). Every failed
+    /// condition is returned, not only the first (BR-ST-03). Asking for Reopened reopens the claim: Closed →
+    /// Reopened → Open in one step (BR-ST-04). Who may make which change is checked by the Application layer
+    /// against the <c>ClaimStatusTransitions</c> table.
+    /// </summary>
+    /// <param name="targetStatus">The status asked for.</param>
+    /// <param name="reason">
+    /// The closure, withdrawal or reopen reason; stored trimmed. Required to withdraw or reopen, and to close a claim
+    /// whose reserves still hold a balance (CC-04).
+    /// </param>
+    /// <param name="confirmOpenReserves">The user confirms closing although reserves still hold a balance (CC-04).</param>
+    /// <param name="reserves">The facts about the claim's reserves that the conditions need.</param>
+    /// <param name="userId">The acting user; assigned as handler when a Draft claim with no handler is opened.</param>
+    /// <param name="now">The current time (UTC).</param>
+    public Result ChangeStatus(
+        ClaimStatus targetStatus,
+        string? reason,
+        bool confirmOpenReserves,
+        ClaimReserveSummary reserves,
+        Guid userId,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(reserves);
+
+        var trimmedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (trimmedReason?.Length > ClosureReasonMaxLength)
+        {
+            throw new ArgumentException($"The reason can be at most {ClosureReasonMaxLength} characters.", nameof(reason));
+        }
+
+        if (!ClaimStatusTransitionRules.IsAllowed(Status, targetStatus))
+        {
+            return ClaimErrors.TransitionNotAllowed(Status, targetStatus, ValidNextStatuses);
+        }
+
+        var blockingConditions = BlockingConditions(targetStatus, trimmedReason, confirmOpenReserves, reserves);
+        if (blockingConditions.Count > 0)
+        {
+            return Result.Failure(blockingConditions);
+        }
+
+        switch (targetStatus)
+        {
+            case ClaimStatus.Open when Status == ClaimStatus.Draft:
+                // Spec 4.1: an Open claim has a handler. Nobody assigns one before that, so the user who opens it takes it.
+                AssignedHandlerId ??= userId;
+                MoveTo(ClaimStatus.Open, trimmedReason, now);
+                break;
+
+            case ClaimStatus.Closed:
+                ClosedAt = now;
+                ClosureReason = trimmedReason;
+                MoveTo(ClaimStatus.Closed, trimmedReason, now);
+                break;
+
+            case ClaimStatus.Withdrawn:
+                // Shares the closure reason column (decisions.md B9).
+                ClosureReason = trimmedReason;
+                MoveTo(ClaimStatus.Withdrawn, trimmedReason, now);
+                break;
+
+            case ClaimStatus.Reopened:
+                ClosedAt = null;
+                ClosureReason = null;
+                MoveTo(ClaimStatus.Reopened, trimmedReason, now);
+                MoveTo(ClaimStatus.Open, null, now);
+                break;
+
+            default:
+                MoveTo(targetStatus, trimmedReason, now);
+                break;
+        }
+
+        return Result.Success();
+    }
 
     /// <summary>
     /// Records the state-level findings of FNOL intake (spec 5.4) as validation issues on the new Draft claim:
@@ -303,11 +410,16 @@ public sealed class Claim : AggregateRoot
     /// </summary>
     /// <param name="policy">The linked policy, or null when none is linked.</param>
     /// <param name="now">The current time (UTC).</param>
-    public void RevalidateIntakeIssues(Policy? policy, DateTimeOffset now)
+    public Result RevalidateIntakeIssues(Policy? policy, DateTimeOffset now)
     {
         if (policy?.Id != PolicyId)
         {
             throw new ArgumentException("The policy must be the one linked to the claim.", nameof(policy));
+        }
+
+        if (IsLocked)
+        {
+            return ClaimErrors.Locked;
         }
 
         Recheck(ValidationIssueCodes.NoClaimant, ValidationSeverity.Critical, ValidationIssueMessages.NoClaimant, !HasActiveClaimant, now);
@@ -319,6 +431,7 @@ public sealed class Claim : AggregateRoot
             policy is not null && !policy.Covers(LossEvent.LossDate),
             now);
         Recheck(ValidationIssueCodes.NoRiskObjects, ValidationSeverity.Warning, ValidationIssueMessages.NoRiskObjects, _riskObjects.Count == 0, now);
+        return Result.Success();
     }
 
     /// <summary>Records a validation issue, unless an open issue with the same code is already recorded.</summary>
@@ -343,6 +456,11 @@ public sealed class Claim : AggregateRoot
     /// <param name="now">The current time (UTC); stored as the acknowledgement time.</param>
     public Result AcknowledgeValidationIssue(Guid issueId, Guid userId, DateTimeOffset now)
     {
+        if (IsLocked)
+        {
+            return ClaimErrors.Locked;
+        }
+
         var issue = _validationIssues.Find(i => i.Id == issueId);
         if (issue is null)
         {
@@ -369,6 +487,11 @@ public sealed class Claim : AggregateRoot
     /// <param name="now">The current time (UTC); stored as the waiver time.</param>
     public Result WaiveValidationIssue(Guid issueId, Guid userId, string? reason, DateTimeOffset now)
     {
+        if (IsLocked)
+        {
+            return ClaimErrors.Locked;
+        }
+
         var issue = _validationIssues.Find(i => i.Id == issueId);
         if (issue is null)
         {
@@ -392,6 +515,84 @@ public sealed class Claim : AggregateRoot
         {
             issue.Resolve(now);
         }
+    }
+
+    private List<Error> BlockingConditions(
+        ClaimStatus targetStatus, string? reason, bool confirmOpenReserves, ClaimReserveSummary reserves)
+    {
+        var errors = new List<Error>();
+        switch (targetStatus)
+        {
+            // BR-ST-02, plus BR-C-02: the loss-date warning must be cleared or acknowledged before Open.
+            case ClaimStatus.Open when Status == ClaimStatus.Draft:
+                if (HasOpenCriticalIssue)
+                {
+                    errors.Add(ClaimErrors.OpenCriticalIssues);
+                }
+
+                if (!HasActiveClaimant)
+                {
+                    errors.Add(ClaimErrors.ClaimantRequiredToOpen);
+                }
+
+                if (_validationIssues.Exists(i => i.IsOpen
+                    && string.Equals(i.Code, ValidationIssueCodes.LossDateOutsidePolicyPeriod, StringComparison.Ordinal)))
+                {
+                    errors.Add(ClaimErrors.LossDateWarningNotAcknowledged);
+                }
+
+                break;
+
+            case ClaimStatus.PendingPayment:
+                if (!reserves.HasApprovedTransaction)
+                {
+                    errors.Add(ClaimErrors.ApprovedReserveRequired);
+                }
+
+                break;
+
+            // Closure conditions CC-01 to CC-04 (spec 4.3).
+            case ClaimStatus.Closed:
+                if (reserves.HasPendingTransactions)
+                {
+                    errors.Add(ClaimErrors.PendingReservesBlockClosure);
+                }
+
+                if (HasOpenCriticalIssue)
+                {
+                    errors.Add(ClaimErrors.CriticalIssuesBlockClosure);
+                }
+
+                if (!HasActiveClaimant)
+                {
+                    errors.Add(ClaimErrors.ClaimantRequiredToClose);
+                }
+
+                if (reserves.HasOpenBalance && !(confirmOpenReserves && reason is not null))
+                {
+                    errors.Add(ClaimErrors.OpenReservesNotConfirmed);
+                }
+
+                break;
+
+            case ClaimStatus.Withdrawn:
+            case ClaimStatus.Reopened:
+                if (reason is null)
+                {
+                    errors.Add(ClaimErrors.StatusReasonRequired);
+                }
+
+                break;
+        }
+
+        return errors;
+    }
+
+    private void MoveTo(ClaimStatus newStatus, string? reason, DateTimeOffset now)
+    {
+        var oldStatus = Status;
+        Status = newStatus;
+        RaiseDomainEvent(new ClaimStatusChanged(Id, oldStatus, newStatus, reason, now));
     }
 
     private void Recheck(string code, ValidationSeverity severity, string message, bool findingHolds, DateTimeOffset now)

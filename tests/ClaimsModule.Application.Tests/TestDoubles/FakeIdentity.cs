@@ -1,5 +1,6 @@
 using ClaimsModule.Application.Abstractions;
 using ClaimsModule.Application.Abstractions.Identity;
+using ClaimsModule.Domain.Users.Enums;
 
 namespace ClaimsModule.Application.Tests.TestDoubles;
 
@@ -21,9 +22,11 @@ internal sealed class FakeTokenIssuer : IAccessTokenIssuer
     public AccessToken Issue(UserAccount user) => new($"token-for-{user.UserName}", ExpiresAt);
 }
 
-internal sealed class FakeCurrentUser(Guid? userId) : ICurrentUser
+internal sealed class FakeCurrentUser(Guid? userId, UserRole? role = UserRole.Handler) : ICurrentUser
 {
     public Guid? UserId => userId;
+
+    public UserRole? Role => role;
 
     public Guid OrganizationEntityId { get; } = Guid.NewGuid();
 }

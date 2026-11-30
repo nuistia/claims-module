@@ -145,4 +145,42 @@ public class ClaimStatusTransitionRulesTests
     }
 
     #endregion
+
+    #region IsAllowed tests
+
+    // Spec 4.2: every listed transition is allowed.
+    [Theory]
+    [MemberData(nameof(AllowedPairs))]
+    public void IsAllowed_SpecTransition_ReturnsTrue(ClaimStatus from, ClaimStatus to)
+    {
+        Assert.True(ClaimStatusTransitionRules.IsAllowed(from, to));
+    }
+
+    // BR-ST-01: every unlisted pair, including same-status pairs, is refused.
+    [Theory]
+    [MemberData(nameof(ForbiddenPairs))]
+    public void IsAllowed_UnlistedTransition_ReturnsFalse(ClaimStatus from, ClaimStatus to)
+    {
+        Assert.False(ClaimStatusTransitionRules.IsAllowed(from, to));
+    }
+
+    #endregion
+
+    #region NextStatuses tests
+
+    // BR-ST-01: the 422 lists the valid next statuses; for every status they are exactly the spec's targets.
+    [Theory]
+    [InlineData(ClaimStatus.Draft, new[] { ClaimStatus.Open })]
+    [InlineData(ClaimStatus.Open, new[] { ClaimStatus.UnderInvestigation, ClaimStatus.PendingPayment, ClaimStatus.Closed, ClaimStatus.Withdrawn })]
+    [InlineData(ClaimStatus.UnderInvestigation, new[] { ClaimStatus.Open, ClaimStatus.PendingPayment, ClaimStatus.Closed, ClaimStatus.Withdrawn })]
+    [InlineData(ClaimStatus.PendingPayment, new[] { ClaimStatus.Closed })]
+    [InlineData(ClaimStatus.Closed, new[] { ClaimStatus.Reopened })]
+    [InlineData(ClaimStatus.Reopened, new[] { ClaimStatus.Open })]
+    [InlineData(ClaimStatus.Withdrawn, new ClaimStatus[0])]
+    public void NextStatuses_ReturnsSpecTargetsInOrder(ClaimStatus from, ClaimStatus[] expected)
+    {
+        Assert.Equal(expected, ClaimStatusTransitionRules.NextStatuses(from));
+    }
+
+    #endregion
 }

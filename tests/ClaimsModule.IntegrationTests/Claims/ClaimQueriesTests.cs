@@ -1,15 +1,11 @@
 using System.Net;
-using System.Security.Claims;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ClaimsModule.IntegrationTests.Infrastructure;
-using ClaimsModule.Domain.Reserves;
 using ClaimsModule.Domain.Reserves.Enums;
 using ClaimsModule.Persistence;
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace ClaimsModule.IntegrationTests.Claims;
 
@@ -235,22 +231,6 @@ public class ClaimQueriesTests
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE Claims SET UpdatedAt = {updatedAt} WHERE ClaimId = {claimId}");
     }
 
-    private async Task AddReserveAsync(HttpClient client, Guid claimId, ReserveComponentType type, decimal currentAmount)
-    {
-        await using var scope = _factory.Services.CreateAsyncScope();
-
-        // New rows are stamped with the signed-in user's tenant, so the scope acts as the client's user.
-        var token = new JsonWebToken(client.DefaultRequestHeaders.Authorization!.Parameter);
-        scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext = new DefaultHttpContext
-        {
-            User = new ClaimsPrincipal(new ClaimsIdentity(token.Claims, "Test")),
-        };
-
-        var db = scope.ServiceProvider.GetRequiredService<ClaimsDbContext>();
-        var component = ReserveComponent.Create(claimId, type);
-        db.ReserveComponents.Add(component);
-        await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE ClaimReserveComponents SET CurrentAmount = {currentAmount} WHERE ReserveComponentId = {component.Id}");
-    }
+    private Task<Guid> AddReserveAsync(HttpClient client, Guid claimId, ReserveComponentType type, decimal currentAmount) =>
+        _factory.AddReserveComponentAsync(client, claimId, type, currentAmount);
 }
