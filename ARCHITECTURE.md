@@ -164,7 +164,7 @@ Audit event types are string constants (`AuditEventTypes.ClaimCreated = "CLAIM_C
 
 ### 2.5 Domain services and policies
 
-- **`ReserveAuthorityPolicy`**: maps a transaction's absolute amount to the required authority (None, Supervisor or Manager), checks whether a role covers it, and checks the $10M claim total (BR-R-05). Its limits ($10,000, $100,000 and $10,000,000 by default, `ReserveAuthorityPolicy.Default`) are passed in as plain values, so Domain stays free of configuration code; the API binds them from `ReserveAuthority` options with the reserve endpoints.
+- **`ReserveAuthorityPolicy`**: maps a transaction's absolute amount to the required authority (None, Supervisor or Manager), checks whether a role covers it, and checks the $10M claim total (BR-R-05). Its limits ($10,000, $100,000 and $10,000,000 by default, `ReserveAuthorityPolicy.Default`) are passed in as plain values, so Domain stays free of configuration code. Infrastructure binds them from the `ReserveAuthority` options (`AutoApprovalLimit`, `SupervisorLimit`, `ClaimTotalLimit`), checks at start-up that they are not negative and rise in that order, and registers one `ReserveAuthorityPolicy` for the handlers (decisions.md B22).
 - **Reserve workflow inputs**: the reserve methods take the `Claim` (lock, policy, override flag) and the claim's approved total, which the command handler reads from the other components. They call `claim.RecordReserveChange()` themselves (decisions.md B17).
 - **`ClaimStatusTransitionRules`**: the allowed status pairs from spec 4.2 and the role each needs, as one list in Domain. It is the single source for the seeded `ClaimStatusTransitions` table (see 4.3), so code and data can't drift apart.
 - **Transition guards**: the conditions per transition (closure conditions CC-01 to CC-04, at least one claimant, at least one approved reserve) are checked by `Claim.ChangeStatus`. The reserve facts come from another aggregate, so the command handler reads them and passes them in as a `ClaimReserveSummary` (decisions.md B16).
@@ -183,7 +183,7 @@ Aggregates raise events into an internal list. The Unit of Work dispatches them 
 | `ValidationIssueAcknowledged` | `Claim.AcknowledgeValidationIssue` | Audit `VALIDATION_ISSUE_ACKNOWLEDGED` (an event type we added, decisions.md B11) |
 | `PolicyLinked` | `Claim.LinkPolicy` | Audit `POLICY_LINKED` (an event type we added) |
 | `ClaimNotesUpdated` | `Claim.UpdateNotes` | Audit `CLAIM_NOTES_UPDATED` with old and new text (an event type we added) |
-| `ReserveTransactionSubmitted` _(audit handlers for this and the reserve events below arrive with the reserve endpoints)_ | `ReserveComponent.Submit` / `SubmitReversal` | Audit `RESERVE_CREATED` |
+| `ReserveTransactionSubmitted` | `ReserveComponent.Submit` / `SubmitReversal` | Audit `RESERVE_CREATED` |
 | `ReserveTransactionAutoApproved` | `ReserveComponent.Submit` | Audit `RESERVE_AUTO_APPROVED`; **after commit:** enqueue GL posting |
 | `ReserveTransactionApproved` | `ReserveComponent.Approve` | Audit `RESERVE_APPROVED`; **after commit:** enqueue GL posting |
 | `ReserveTransactionRejected` / `ReserveTransactionRetracted` | `ReserveComponent.Reject` / `Retract` | Audit `RESERVE_REJECTED` / `RESERVE_RETRACTED` |
@@ -397,7 +397,7 @@ sequenceDiagram
 - Every endpoint requires a signed-in user (a fallback policy) unless it is marked `[AllowAnonymous]`; today that is only the token endpoint. Swagger stays open (decisions.md A19).
 - Sign-in looks the user up before there is an organisation to filter by, so that one query skips the global query filters and checks soft delete itself (decisions.md A17).
 - Settings: `Jwt:Issuer`, `Jwt:Audience`, `Jwt:SigningKey` (at least 32 characters; user secrets locally, an app setting in Azure) and `Jwt:ExpiryMinutes`. They are validated at start-up, so a missing key stops the app instead of failing the first sign-in.
-- Policies: `CanApproveReserves` (Supervisor, Manager) and `CanReopenClaims` (Supervisor, Manager).
+- Policies: `CanApproveReserves` (Supervisor, Manager; approve and reject), `CanSetReserveLimitOverride` (Manager) and `CanReopenClaims` (Supervisor, Manager).
 - Amount-level authority (supervisor up to $100k) is a **domain** rule, not an endpoint policy, because it depends on the transaction's data.
 
 ### 4.9 Error handling
@@ -434,7 +434,7 @@ An action filter on POST endpoints stores `(OrganizationEntityId, Key, RequestHa
 
 ## 5. API surface
 
-Routes as in spec section 10 and assessment 3.3. JSON enums are sent and read as names (`"Draft"`, `"Claimant"`). `POST /api/claims` takes the whole intake in one body and returns 201 with the claim detail (decisions.md A25). `PUT /api/claims/{id}/status` takes the spec's `{ targetStatus, reason? }` plus `confirmOpenReserves` for CC-04, and returns 204 (decisions.md B16). **Additions** (needed by spec rules, marked in Swagger):
+Routes as in spec section 10 and assessment 3.3. JSON enums are sent and read as names (`"Draft"`, `"Claimant"`). `POST /api/claims` takes the whole intake in one body and returns 201 with the claim detail (decisions.md A25). `PUT /api/claims/{id}/status` takes the spec's `{ targetStatus, reason? }` plus `confirmOpenReserves` for CC-04, and returns 204 (decisions.md B16). `POST /api/claims/{id}/reserves` takes the spec's `{ component, amount, changeReason, transactionType }` (Add when the type is left out, no amount for a Reverse) and, like the adjust `PUT`, returns 201 with `{ transaction, warnings }`; approve, reject and retract return 200 with the transaction; the FNOL body takes an optional `initialReserve: { component, amount }` (decisions.md B22). **Additions** (needed by spec rules, marked in Swagger):
 
 | Route | Why |
 | --- | --- |

@@ -11,8 +11,8 @@ using Microsoft.IdentityModel.JsonWebTokens;
 namespace ClaimsModule.IntegrationTests.Claims;
 
 /// <summary>
-/// Puts reserves straight into the test database. The reserve endpoints come later, and the claim tests only need
-/// the reserve facts their rules read (a balance, a pending or an approved transaction).
+/// Puts reserves straight into the test database. The claim status tests only need the reserve facts their rules
+/// read (a balance, a pending or an approved transaction), so they don't go through the reserve endpoints.
 /// </summary>
 internal static class ReserveTestData
 {

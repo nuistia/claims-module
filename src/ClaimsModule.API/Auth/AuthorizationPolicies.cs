@@ -11,6 +11,9 @@ internal static class AuthorizationPolicies
     /// <summary>Approve or reject reserves (spec 3, 10.2).</summary>
     public const string CanApproveReserves = nameof(CanApproveReserves);
 
+    /// <summary>Set the reserve limit override on a claim (spec 3, BR-R-05): Managers only.</summary>
+    public const string CanSetReserveLimitOverride = nameof(CanSetReserveLimitOverride);
+
     /// <summary>Reopen a closed claim (BR-ST-04).</summary>
     public const string CanReopenClaims = nameof(CanReopenClaims);
 
