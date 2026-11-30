@@ -1,4 +1,5 @@
 using ClaimsModule.Domain.Common.Results;
+using ClaimsModule.Domain.Reserves.Enums;
 
 namespace ClaimsModule.Domain.Reserves;
 
@@ -12,6 +13,15 @@ public static class ReserveErrors
     public static readonly Error PolicyRequired = Error.BusinessRule(
         "Reserve.PolicyRequired",
         "No policy linked — claim requires policy association before financial actions are permitted.");
+
+    /// <summary>The reserve component id doesn't belong to the claim.</summary>
+    public static readonly Error ComponentNotFound = Error.NotFound(
+        "Reserve.Component.NotFound", "The reserve component does not belong to this claim.");
+
+    /// <summary>Decision B22: an Adjust or Reverse needs a component that an Add has opened.</summary>
+    public static Error ComponentNotOpened(ReserveComponentType componentType) => Error.BusinessRule(
+        "Reserve.Component.NotOpened", $"The claim has no {componentType} reserve yet; open it with an Add transaction.")
+        .ForField("Component");
 
     public static readonly Error ComponentNotActive = Error.BusinessRule(
         "Reserve.ComponentNotActive", "This reserve component is closed.");

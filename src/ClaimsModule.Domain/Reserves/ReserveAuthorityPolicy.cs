@@ -13,8 +13,17 @@ namespace ClaimsModule.Domain.Reserves;
 /// </remarks>
 public sealed class ReserveAuthorityPolicy
 {
-    /// <summary>The spec's limits: $10,000 auto-approval, $100,000 supervisor, $10,000,000 per claim.</summary>
-    public static readonly ReserveAuthorityPolicy Default = new(10_000m, 100_000m, 10_000_000m);
+    /// <summary>Spec 6.3: transactions up to $10,000 are auto-approved.</summary>
+    public const decimal DefaultAutoApprovalLimit = 10_000m;
+
+    /// <summary>Spec 6.3: a Supervisor approves up to $100,000; above it, a Manager.</summary>
+    public const decimal DefaultSupervisorLimit = 100_000m;
+
+    /// <summary>BR-R-05: a claim's reserves may total $10,000,000 without the Manager's override.</summary>
+    public const decimal DefaultClaimTotalLimit = 10_000_000m;
+
+    /// <summary>The spec's limits.</summary>
+    public static readonly ReserveAuthorityPolicy Default = new(DefaultAutoApprovalLimit, DefaultSupervisorLimit, DefaultClaimTotalLimit);
 
     public ReserveAuthorityPolicy(decimal autoApprovalLimit, decimal supervisorLimit, decimal claimTotalLimit)
     {

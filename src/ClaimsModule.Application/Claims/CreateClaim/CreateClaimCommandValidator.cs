@@ -1,6 +1,9 @@
 using ClaimsModule.Application.Abstractions.Persistence;
+using ClaimsModule.Application.Reserves;
 using ClaimsModule.Domain.Claims;
 using ClaimsModule.Domain.Claims.Enums;
+using ClaimsModule.Domain.Reserves;
+using ClaimsModule.Domain.Reserves.Enums;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 
@@ -55,6 +58,15 @@ internal sealed class CreateClaimCommandValidator : AbstractValidator<CreateClai
         RuleFor(c => c.PoliceReportNumber).MaximumLength(LossEvent.PoliceReportNumberMaxLength).WithErrorCode(ClaimErrorCodes.TooLong);
         RuleFor(c => c.Severity).IsInEnum().WithErrorCode(ClaimErrorCodes.InvalidValue);
 
+        // BR-C-06 and decisions.md B8: no initial reserve without a policy, even if the UI is bypassed.
+        RuleFor(c => c.PolicyId)
+            .NotNull()
+            .When(c => c.InitialReserve is not null)
+            .WithErrorCode(ReserveErrors.PolicyRequired.Code)
+            .WithMessage(ReserveErrors.PolicyRequired.Description);
+
+        RuleFor(c => c.InitialReserve).SetValidator(new NewInitialReserveValidator()!);
+
         RuleForEach(c => c.Parties).SetValidator(new NewClaimPartyValidator());
         RuleForEach(c => c.RiskObjects).SetValidator(new NewRiskObjectValidator());
 
@@ -63,6 +75,28 @@ internal sealed class CreateClaimCommandValidator : AbstractValidator<CreateClai
             .Must(riskObjects => riskObjects.Count(r => r.IsPrimary) <= 1)
             .WithErrorCode(ClaimErrorCodes.MoreThanOnePrimaryRiskObject)
             .WithMessage("Only one risk object can be the primary one.");
+    }
+
+    /// <summary>Spec 8 reserve rules; the initial reserve is an Add (BR-R-01).</summary>
+    private sealed class NewInitialReserveValidator : AbstractValidator<NewInitialReserve>
+    {
+        public NewInitialReserveValidator()
+        {
+            RuleFor(r => r.Component).ValidComponent();
+            RuleFor(r => r.Amount).RequiredAmount();
+
+            RuleFor(r => r.Amount)
+                .GreaterThan(0m)
+                .When(r => r.Component != ReserveComponentType.SubrogationRecoverable && r.Amount.HasValue)
+                .WithErrorCode(ReserveErrors.AmountMustBePositive.Code)
+                .WithMessage(ReserveErrors.AmountMustBePositive.Description);
+
+            RuleFor(r => r.Amount)
+                .NotEqual(0m)
+                .When(r => r.Amount.HasValue)
+                .WithErrorCode(ReserveErrors.AmountMustNotBeZero.Code)
+                .WithMessage(ReserveErrors.AmountMustNotBeZero.Description);
+        }
     }
 
     /// <summary>Spec 9.4.</summary>

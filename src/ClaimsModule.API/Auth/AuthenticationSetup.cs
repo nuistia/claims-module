@@ -1,4 +1,5 @@
 using System.Text;
+using ClaimsModule.Domain.Users.Enums;
 using ClaimsModule.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -38,6 +39,7 @@ internal static class AuthenticationSetup
         services.AddAuthorizationBuilder()
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
             .AddPolicy(AuthorizationPolicies.CanApproveReserves, policy => policy.RequireRole(AuthorizationPolicies.SupervisorOrAbove))
+            .AddPolicy(AuthorizationPolicies.CanSetReserveLimitOverride, policy => policy.RequireRole(nameof(UserRole.Manager)))
             .AddPolicy(AuthorizationPolicies.CanReopenClaims, policy => policy.RequireRole(AuthorizationPolicies.SupervisorOrAbove));
 
         return services;

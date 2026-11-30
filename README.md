@@ -64,13 +64,13 @@ dotnet test ClaimsModule.sln
 
 The integration tests need Docker running: they start their own throwaway SQL Server 2022 container, so they don't touch your local database. To run only the tests that need no Docker, run the Domain, Persistence and Application test projects one by one (`dotnet test tests/ClaimsModule.Domain.Tests` and so on).
 
-Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` covers the request pipeline (validation, logging), the handlers and the audit entries written for domain events; `ClaimsModule.IntegrationTests` calls the API over HTTP against a real SQL Server with the real migrations applied (sign-in, error responses, correlation ids, claim intake and later changes, the claims list and detail, reference data).
+Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` covers the request pipeline (validation, logging), the handlers and the audit entries written for domain events; `ClaimsModule.IntegrationTests` calls the API over HTTP against a real SQL Server with the real migrations applied (sign-in, error responses, correlation ids, claim intake and later changes, the claim lifecycle, reserves and their approval, the claims list and detail, reference data).
 
 GitHub Actions runs the same build (with warnings treated as errors) and all four test projects on every pull request and every push to `dev` and `main` (`.github/workflows/ci.yml`).
 
 ## 3. Configuration (appsettings / environment variables)
 
-Keys, with example values. `ConnectionStrings:ClaimsDb`, the `Jwt` keys and `AutoMapper:LicenseKey` are used today; the storage and reserve authority keys are _TBD_ and arrive with those features.
+Keys, with example values. `ConnectionStrings:ClaimsDb`, the `Jwt` keys, `AutoMapper:LicenseKey` and the `ReserveAuthority` keys are used today; the storage keys are _TBD_ and arrive with document upload.
 
 | Key | Example | Purpose |
 | --- | --- | --- |
@@ -80,8 +80,11 @@ Keys, with example values. `ConnectionStrings:ClaimsDb`, the `Jwt` keys and `Aut
 | `Storage:LocalFileSystem:RootPath` | `uploads` | Local fallback folder |
 | `Jwt:Issuer` / `Jwt:Audience` / `Jwt:SigningKey` / `Jwt:ExpiryMinutes` | `claims-module` / `claims-ui` / `<secret, 32+ characters>` / `480` | Mock token issuing and validation; the API refuses to start without a valid signing key |
 | `AutoMapper:LicenseKey` | `<secret>` | AutoMapper licence; optional (without it only a warning is logged) |
-| `ReserveAuthority:SupervisorThreshold` | `10000` | Auto-approval limit |
-| `ReserveAuthority:ManagerThreshold` | `100000` | Supervisor approval limit |
+| `ReserveAuthority:AutoApprovalLimit` | `10000` | Reserve transactions up to this amount (USD) are approved automatically; optional, `10000` by default |
+| `ReserveAuthority:SupervisorLimit` | `100000` | A Supervisor approves up to this amount, a Manager above it; optional, `100000` by default |
+| `ReserveAuthority:ClaimTotalLimit` | `10000000` | A claim's reserves can total more than this only after a Manager sets the override; optional, `10000000` by default |
+
+The three reserve limits must not be negative and must rise in that order; the API refuses to start otherwise.
 
 Secrets are never committed. Locally they go in [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) (`dotnet user-secrets`); in Azure the API uses its managed identity for the database and Blob storage, and the JWT signing key is kept as a GitHub environment secret, which the deploy workflow copies into an App Service application setting.
 
@@ -121,7 +124,7 @@ The API reaches the database and Blob storage through its managed identity, so n
 
 ## 6. Application walkthrough
 
-Available in the API today (try them from Swagger): `POST /api/claims` logs a new claim with its parties and risk objects and returns its claim number; `GET /api/claims` lists claims with filters (status, loss date range, handler, cause of loss, policy, search by claim number or client name) and paging; `GET /api/claims/{id}` returns the full claim; after intake, parties can be added and removed (`/api/claims/{id}/parties`), a policy linked (`PUT /api/claims/{id}/policy`), notes edited (`PUT /api/claims/{id}/notes`, up to 4000 characters), validation warnings acknowledged and critical issues waived with a reason (`/api/claims/{id}/validation-issues/{issueId}/acknowledge` and `/waive`), and the intake checks run again (`POST /api/claims/{id}/validate`); `PUT /api/claims/{id}/status` moves a claim through its lifecycle (open, investigate, pending payment, close, withdraw, and reopen for supervisors), checking the closing conditions and locking closed and withdrawn claims against edits; `GET /api/reference/cause-of-loss-codes`, `GET /api/reference/claim-statuses`, `GET /api/policies/search?q=` and `GET /api/policies/{id}/coverage` serve the lookup data. Enum values travel as names, for example `"Draft"` or `"Claimant"`.
+Available in the API today (try them from Swagger): `POST /api/claims` logs a new claim with its parties and risk objects and returns its claim number; `GET /api/claims` lists claims with filters (status, loss date range, handler, cause of loss, policy, search by claim number or client name) and paging; `GET /api/claims/{id}` returns the full claim; after intake, parties can be added and removed (`/api/claims/{id}/parties`), a policy linked (`PUT /api/claims/{id}/policy`), notes edited (`PUT /api/claims/{id}/notes`, up to 4000 characters), validation warnings acknowledged and critical issues waived with a reason (`/api/claims/{id}/validation-issues/{issueId}/acknowledge` and `/waive`), and the intake checks run again (`POST /api/claims/{id}/validate`); `PUT /api/claims/{id}/status` moves a claim through its lifecycle (open, investigate, pending payment, close, withdraw, and reopen for supervisors), checking the closing conditions and locking closed and withdrawn claims against edits; reserves are set at intake (optional `initialReserve`) or with `POST /api/claims/{id}/reserves` (Add, Adjust or Reverse) and `PUT /api/claims/{id}/reserves/{reserveId}` (adjust), approved, rejected or retracted with `POST /api/claims/{id}/reserves/{txnId}/approve`, `/reject` and `/retract`, and read with `GET /api/claims/{id}/reserves`; up to $10,000 is approved at once, a Supervisor approves up to $100,000 and a Manager above that, nobody approves their own, and a claim above $10,000,000 needs a Manager's `PUT /api/claims/{id}/reserve-limit-override`; `GET /api/reference/cause-of-loss-codes`, `GET /api/reference/claim-statuses`, `GET /api/policies/search?q=` and `GET /api/policies/{id}/coverage` serve the lookup data. Enum values travel as names, for example `"Draft"` or `"Claimant"`.
 
 Planned features:
 
