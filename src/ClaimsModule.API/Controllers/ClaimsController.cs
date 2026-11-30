@@ -1,13 +1,20 @@
+using ClaimsModule.Application.Claims.AcknowledgeValidationIssue;
+using ClaimsModule.Application.Claims.AddParty;
 using ClaimsModule.Application.Claims.CreateClaim;
 using ClaimsModule.Application.Claims.GetClaimDetail;
+using ClaimsModule.Application.Claims.LinkPolicy;
 using ClaimsModule.Application.Claims.ListClaims;
+using ClaimsModule.Application.Claims.RemoveParty;
+using ClaimsModule.Application.Claims.UpdateNotes;
+using ClaimsModule.Application.Claims.ValidateClaim;
+using ClaimsModule.Application.Claims.WaiveValidationIssue;
 using ClaimsModule.Application.Common;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ClaimsModule.API.Controllers;
 
-/// <summary>Claims: FNOL intake, the dashboard list and the claim detail (spec 10.1).</summary>
+/// <summary>Claims: FNOL intake, the dashboard list, the claim detail and changes after intake (spec 10.1).</summary>
 [Route("api/claims")]
 public sealed class ClaimsController : ApiControllerBase
 {
@@ -52,4 +59,86 @@ public sealed class ClaimsController : ApiControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken) =>
         OkOrProblem(await Sender.Send(new GetClaimDetailQuery(id), cancellationToken));
+
+    /// <summary>Runs the intake checks again and returns all of the claim's validation issues.</summary>
+    [HttpPost("{id:guid}/validate")]
+    [ProducesResponseType<IReadOnlyList<ValidationIssueDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Validate(Guid id, CancellationToken cancellationToken) =>
+        OkOrProblem(await Sender.Send(new ValidateClaimCommand(id), cancellationToken));
+
+    /// <summary>Adds a party. Adding a Claimant resolves the "no claimant" issue.</summary>
+    [HttpPost("{id:guid}/parties")]
+    [ProducesResponseType<AddedPartyDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> AddParty(Guid id, NewClaimParty party, CancellationToken cancellationToken)
+    {
+        var added = await Sender.Send(new AddClaimPartyCommand(id, party), cancellationToken);
+        return added.IsSuccess
+            ? CreatedAtAction(nameof(GetById), new { id }, new AddedPartyDto(added.Value))
+            : ProblemFor(added);
+    }
+
+    /// <summary>Soft-removes a party. Removing the last active Claimant returns 422.</summary>
+    [HttpDelete("{id:guid}/parties/{partyId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> RemoveParty(Guid id, Guid partyId, CancellationToken cancellationToken) =>
+        NoContentOrProblem(await Sender.Send(new RemoveClaimPartyCommand(id, partyId), cancellationToken));
+
+    /// <summary>Links a policy to a claim logged without one, and checks the loss date against its period.</summary>
+    [HttpPut("{id:guid}/policy")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> LinkPolicy(Guid id, LinkPolicyRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return NoContentOrProblem(await Sender.Send(new LinkPolicyCommand(id, request.PolicyId ?? Guid.Empty), cancellationToken));
+    }
+
+    /// <summary>Replaces the claim notes; blank text clears them.</summary>
+    [HttpPut("{id:guid}/notes")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> UpdateNotes(Guid id, UpdateNotesRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return NoContentOrProblem(await Sender.Send(new UpdateClaimNotesCommand(id, request.Notes), cancellationToken));
+    }
+
+    /// <summary>Acknowledges an open Warning.</summary>
+    [HttpPost("{id:guid}/validation-issues/{issueId:guid}/acknowledge")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> AcknowledgeValidationIssue(Guid id, Guid issueId, CancellationToken cancellationToken) =>
+        NoContentOrProblem(await Sender.Send(new AcknowledgeValidationIssueCommand(id, issueId), cancellationToken));
+
+    /// <summary>Waives an open Critical issue; a reason is required.</summary>
+    [HttpPost("{id:guid}/validation-issues/{issueId:guid}/waive")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> WaiveValidationIssue(
+        Guid id, Guid issueId, WaiveValidationIssueRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return NoContentOrProblem(await Sender.Send(new WaiveValidationIssueCommand(id, issueId, request.Reason), cancellationToken));
+    }
 }
+
+/// <summary>Response of <c>POST /api/claims/{id}/parties</c>.</summary>
+public sealed record AddedPartyDto(Guid PartyId);
+
+/// <summary>Body of <c>PUT /api/claims/{id}/policy</c>. Nullable so a missing value reaches the validator (422).</summary>
+public sealed record LinkPolicyRequest(Guid? PolicyId);
+
+/// <summary>Body of <c>PUT /api/claims/{id}/notes</c>.</summary>
+public sealed record UpdateNotesRequest(string? Notes);
+
+/// <summary>Body of <c>POST .../validation-issues/{issueId}/waive</c>. Nullable so a missing reason gets a 422.</summary>
+public sealed record WaiveValidationIssueRequest(string? Reason);

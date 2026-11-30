@@ -64,7 +64,7 @@ dotnet test ClaimsModule.sln
 
 The integration tests need Docker running: they start their own throwaway SQL Server 2022 container, so they don't touch your local database. To run only the tests that need no Docker, run the Domain, Persistence and Application test projects one by one (`dotnet test tests/ClaimsModule.Domain.Tests` and so on).
 
-Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` covers the request pipeline (validation, logging), the handlers and the audit entries written for domain events; `ClaimsModule.IntegrationTests` calls the API over HTTP against a real SQL Server with the real migrations applied (sign-in, error responses, correlation ids, claim intake, the claims list and detail, reference data).
+Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` covers the request pipeline (validation, logging), the handlers and the audit entries written for domain events; `ClaimsModule.IntegrationTests` calls the API over HTTP against a real SQL Server with the real migrations applied (sign-in, error responses, correlation ids, claim intake and later changes, the claims list and detail, reference data).
 
 GitHub Actions runs the same build (with warnings treated as errors) and all four test projects on every pull request and every push to `dev` and `main` (`.github/workflows/ci.yml`).
 
@@ -121,7 +121,7 @@ The API reaches the database and Blob storage through its managed identity, so n
 
 ## 6. Application walkthrough
 
-Available in the API today (try them from Swagger): `POST /api/claims` logs a new claim with its parties and risk objects and returns its claim number; `GET /api/claims` lists claims with filters (status, loss date range, handler, cause of loss, policy, search by claim number or client name) and paging; `GET /api/claims/{id}` returns the full claim; `GET /api/reference/cause-of-loss-codes`, `GET /api/reference/claim-statuses`, `GET /api/policies/search?q=` and `GET /api/policies/{id}/coverage` serve the lookup data. Enum values travel as names, for example `"Draft"` or `"Claimant"`.
+Available in the API today (try them from Swagger): `POST /api/claims` logs a new claim with its parties and risk objects and returns its claim number; `GET /api/claims` lists claims with filters (status, loss date range, handler, cause of loss, policy, search by claim number or client name) and paging; `GET /api/claims/{id}` returns the full claim; after intake, parties can be added and removed (`/api/claims/{id}/parties`), a policy linked (`PUT /api/claims/{id}/policy`), notes edited (`PUT /api/claims/{id}/notes`, up to 4000 characters), validation warnings acknowledged and critical issues waived with a reason (`/api/claims/{id}/validation-issues/{issueId}/acknowledge` and `/waive`), and the intake checks run again (`POST /api/claims/{id}/validate`); `GET /api/reference/cause-of-loss-codes`, `GET /api/reference/claim-statuses`, `GET /api/policies/search?q=` and `GET /api/policies/{id}/coverage` serve the lookup data. Enum values travel as names, for example `"Draft"` or `"Claimant"`.
 
 Planned features:
 
