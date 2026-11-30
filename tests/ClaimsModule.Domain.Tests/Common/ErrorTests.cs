@@ -34,4 +34,31 @@ public class ErrorTests
     }
 
     #endregion
+
+    #region ForField tests
+
+    // Spec 10.4: errors are grouped by input field, so an error can carry the field it is about.
+    [Fact]
+    public void ForField_ReturnsCopyWithFieldAndSameValues()
+    {
+        var error = Error.Validation("Claim.LossDate.InFuture", "Loss date cannot be in the future.");
+
+        var withField = error.ForField("LossDate");
+
+        Assert.Equal("LossDate", withField.Field);
+        Assert.Equal(error.Code, withField.Code);
+        Assert.Equal(error.Description, withField.Description);
+        Assert.Equal(error.Type, withField.Type);
+        Assert.Null(error.Field);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void ForField_BlankField_Throws(string field)
+    {
+        Assert.ThrowsAny<ArgumentException>(() => Error.Validation("A.B", "x").ForField(field));
+    }
+
+    #endregion
 }

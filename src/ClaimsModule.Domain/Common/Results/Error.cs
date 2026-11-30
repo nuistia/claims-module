@@ -34,6 +34,12 @@ public sealed record Error
 
     public ErrorType Type { get; }
 
+    /// <summary>
+    /// The input field the error is about, for example <c>LossDate</c>, or null when it is about the claim as a whole.
+    /// The API groups error messages by this name in the 422 body (spec 10.4) and falls back to <see cref="Code"/>.
+    /// </summary>
+    public string? Field { get; private init; }
+
     public static Error Validation(string code, string description) => new(code, description, ErrorType.Validation);
 
     public static Error BusinessRule(string code, string description) => new(code, description, ErrorType.BusinessRule);
@@ -43,6 +49,13 @@ public sealed record Error
     public static Error Conflict(string code, string description) => new(code, description, ErrorType.Conflict);
 
     public static Error Forbidden(string code, string description) => new(code, description, ErrorType.Forbidden);
+
+    /// <summary>A copy of this error tied to an input field, for example <c>ClaimErrors.X.ForField("LossDate")</c>.</summary>
+    public Error ForField(string field)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(field);
+        return this with { Field = field };
+    }
 
     public override string ToString() => $"{Code}: {Description}";
 }

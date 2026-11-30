@@ -51,11 +51,12 @@ The domain and persistence layers and their tests already work, with no database
 dotnet build ClaimsModule.sln
 dotnet test tests/ClaimsModule.Domain.Tests
 dotnet test tests/ClaimsModule.Persistence.Tests
+dotnet test tests/ClaimsModule.Application.Tests
 ```
 
-Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` and `ClaimsModule.IntegrationTests` are placeholders that get their tests with the application and API layers. Until then, run the two test projects above rather than `dotnet test ClaimsModule.sln`, which fails on the empty placeholders.
+Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` covers the request pipeline (validation, logging) and the audit entries written for domain events; `ClaimsModule.IntegrationTests` is a placeholder that gets its tests with the API. Until then, run the three test projects above rather than `dotnet test ClaimsModule.sln`, which fails on the empty placeholder.
 
-GitHub Actions runs the same build (with warnings treated as errors) and both test projects on every pull request and every push to `dev` and `main` (`.github/workflows/ci.yml`).
+GitHub Actions runs the same build (with warnings treated as errors) and the three test projects on every pull request and every push to `dev` and `main` (`.github/workflows/ci.yml`).
 
 ## 3. Configuration (appsettings / environment variables)
 

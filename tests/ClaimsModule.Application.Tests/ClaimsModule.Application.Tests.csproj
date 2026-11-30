@@ -3,7 +3,25 @@
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!--
+      Analyzer rules that don't fit test code: underscores in Method_Scenario_Expected names (CA1707),
+      public xUnit test classes (CA1515), instance test methods (CA1822), inline expected arrays (CA1861).
+    -->
+    <NoWarn>$(NoWarn);CA1707;CA1515;CA1822;CA1861</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.9" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="9.0.9" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ClaimsModule.Application\ClaimsModule.Application.csproj" />

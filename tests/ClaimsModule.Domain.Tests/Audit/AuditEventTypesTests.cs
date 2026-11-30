@@ -24,6 +24,9 @@ public class AuditEventTypesTests
     [InlineData(AuditEventTypes.ClaimReopened, "CLAIM_REOPENED")]
     [InlineData(AuditEventTypes.SlaBreachDetected, "SLA_BREACH_DETECTED")]
     [InlineData(AuditEventTypes.ValidationIssueAdded, "VALIDATION_ISSUE_ADDED")]
+    // Our additions, not in spec 14.1 (decisions.md D8 and BR-R-05).
+    [InlineData(AuditEventTypes.ValidationIssueWaived, "VALIDATION_ISSUE_WAIVED")]
+    [InlineData(AuditEventTypes.ReserveLimitOverrideSet, "RESERVE_LIMIT_OVERRIDE_SET")]
     public void Constant_MatchesSpecEventName(string actual, string expected)
     {
         Assert.Equal(expected, actual);
