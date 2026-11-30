@@ -1,6 +1,6 @@
 # ClaimsModule Architecture
 
-> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is in progress: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries, claim maintenance and the status workflow are built; reserves, the Hangfire jobs, documents and the Idempotency-Key header are next.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
+> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is in progress: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries, claim maintenance, the status workflow and the reserve domain rules are built; the reserve endpoints, the Hangfire jobs, documents and the Idempotency-Key header are next.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
 
 ClaimsModule is a standalone vertical slice of an insurance Claims Management system. It covers First Notice of Loss (FNOL) intake, the claim lifecycle, reserve management with authority-based approval, simulated general-ledger (GL) posting, document storage and an immutable audit log.
 
@@ -138,7 +138,7 @@ classDiagram
 
 `Claim`, `LossEvent`, `ClaimParty`, `ClaimRiskObject`, `ClaimValidationIssue`, `ReserveComponent`, `ReserveTransaction`, `ClaimDocument`, `ClaimAuditLogEntry`, `Policy`, `CauseOfLossCode`, `ClaimStatusTransition`, `AppUser`.
 
-- Entities expose behaviour, not setters, for example `claim.AddParty(...)` and `claim.WaiveValidationIssue(...)` `claim.ChangeStatus(...)` (and, with the reserve commands, `component.Submit(...)`). Collections are exposed as `IReadOnlyCollection<T>`. Expected failures come back as a `Result` (see 4.9).
+- Entities expose behaviour, not setters, for example `claim.AddParty(...)` and `claim.WaiveValidationIssue(...)` `claim.ChangeStatus(...)`, `component.Submit(...)` and `component.Approve(...)`. Collections are exposed as `IReadOnlyCollection<T>`. Expected failures come back as a `Result` (see 4.9).
 - **Added beyond the spec's entity list:**
   - `ClaimValidationIssue`: closure condition CC-02 and rule BR-C-02 need validation issues stored, with a status (Open / Acknowledged / Resolved / Waived).
   - `AppUser`: seeded mock users for names, roles and test logins.
@@ -164,7 +164,8 @@ Audit event types are string constants (`AuditEventTypes.ClaimCreated = "CLAIM_C
 
 ### 2.5 Domain services and policies
 
-- **`ReserveAuthorityPolicy`** _(Phase 3)_: maps a transaction amount to the required authority (None, Supervisor or Manager) and checks whether a user's role covers it. Thresholds come from `ReserveAuthorityOptions` ($10,000 and $100,000 by default) and are passed in as plain values, so Domain stays free of configuration code.
+- **`ReserveAuthorityPolicy`**: maps a transaction's absolute amount to the required authority (None, Supervisor or Manager), checks whether a role covers it, and checks the $10M claim total (BR-R-05). Its limits ($10,000, $100,000 and $10,000,000 by default, `ReserveAuthorityPolicy.Default`) are passed in as plain values, so Domain stays free of configuration code; the API binds them from `ReserveAuthority` options with the reserve endpoints.
+- **Reserve workflow inputs**: the reserve methods take the `Claim` (lock, policy, override flag) and the claim's approved total, which the command handler reads from the other components. They call `claim.RecordReserveChange()` themselves (decisions.md B17).
 - **`ClaimStatusTransitionRules`**: the allowed status pairs from spec 4.2 and the role each needs, as one list in Domain. It is the single source for the seeded `ClaimStatusTransitions` table (see 4.3), so code and data can't drift apart.
 - **Transition guards**: the conditions per transition (closure conditions CC-01 to CC-04, at least one claimant, at least one approved reserve) are checked by `Claim.ChangeStatus`. The reserve facts come from another aggregate, so the command handler reads them and passes them in as a `ClaimReserveSummary` (decisions.md B16).
 
@@ -182,11 +183,11 @@ Aggregates raise events into an internal list. The Unit of Work dispatches them 
 | `ValidationIssueAcknowledged` | `Claim.AcknowledgeValidationIssue` | Audit `VALIDATION_ISSUE_ACKNOWLEDGED` (an event type we added, decisions.md B11) |
 | `PolicyLinked` | `Claim.LinkPolicy` | Audit `POLICY_LINKED` (an event type we added) |
 | `ClaimNotesUpdated` | `Claim.UpdateNotes` | Audit `CLAIM_NOTES_UPDATED` with old and new text (an event type we added) |
-| `ReserveTransactionSubmitted` _(Phase 3, as are the reserve events below)_ | `ReserveComponent.Submit` | Audit `RESERVE_CREATED` |
+| `ReserveTransactionSubmitted` _(audit handlers for this and the reserve events below arrive with the reserve endpoints)_ | `ReserveComponent.Submit` / `SubmitReversal` | Audit `RESERVE_CREATED` |
 | `ReserveTransactionAutoApproved` | `ReserveComponent.Submit` | Audit `RESERVE_AUTO_APPROVED`; **after commit:** enqueue GL posting |
 | `ReserveTransactionApproved` | `ReserveComponent.Approve` | Audit `RESERVE_APPROVED`; **after commit:** enqueue GL posting |
-| `ReserveTransactionRejected` / `Retracted` | `ReserveComponent` | Audit |
-| `ReserveLimitOverrideSet` | `Claim` | Audit (an event type we added) |
+| `ReserveTransactionRejected` / `ReserveTransactionRetracted` | `ReserveComponent.Reject` / `Retract` | Audit `RESERVE_REJECTED` / `RESERVE_RETRACTED` |
+| `ReserveLimitOverrideSet` | `Claim.SetReserveLimitOverride` | Audit `RESERVE_LIMIT_OVERRIDE_SET` (an event type we added) |
 | `DocumentUploaded` | `ClaimDocument.Create` | Audit `DOCUMENT_UPLOADED` |
 
 ---
@@ -366,12 +367,13 @@ sequenceDiagram
 - **Idempotent GL job.** The job's first write is a **conditional update**. If two runs race, only one updates the row; the other sees 0 rows and rolls back its audit insert. Checking the status first and writing later would leave a race window between the check and the write, and this avoids it.
 - **Failure handling.** `[AutomaticRetry(Attempts = 5)]` plus a Hangfire `IApplyStateFilter`: when the job enters the Failed state, it sets `PostingStatus = Failed` and writes `GL_POSTING_FAILED`. `POST /reserves/{txnId}/retry-posting` (our addition, backing the UI's retry button) re-enqueues the job with the same key.
 - **Rules enforced in `ReserveComponent`:**
-  - BR-R-01: amount sign
-  - Self-approval rejected with 422 "Self-approval is not permitted."
-  - Role vs. amount
-  - A pending transaction can't be modified, only retracted by its submitter
-  - BR-C-06: no reserves without a linked policy
-  - No reserve changes on Closed or Withdrawn claims _(our assumption)_
+  - BR-R-01 and B5: an Add is above zero (SubrogationRecoverable may be negative); an Adjust may lower the balance to zero but not below (except SubrogationRecoverable); zero is never a change. Reverse takes the balance to zero and fails at approval if the balance moved since (B20).
+  - BR-R-02: authority from the absolute amount; the approver's or rejecter's role must cover it (Supervisor ≤ $100k, Manager above).
+  - BR-R-03: self-approval rejected with 422 "Self-approval is not permitted."; the submitter can't reject either, they retract (B19).
+  - BR-R-05: an increase that would take the claim's Indemnity + Expense + ALAE total above $10M without the override returns a warning and waits for a Manager, even when small (B18); approval is refused until a Manager sets the override. The balance and the cap are checked again at approval.
+  - Spec 6.4: a pending transaction can't be modified, only retracted by its submitter (Cancelled) and submitted again.
+  - BR-C-06: no reserves without a linked policy.
+  - No submissions or approvals on Closed or Withdrawn claims _(our assumption, B14)_; rejecting and retracting a pending transaction still work there, so it doesn't hang (B21).
 
 ### 4.6 SLA monitoring (`SlaMonitoringJob`, cron `*/15 * * * *`)
 
