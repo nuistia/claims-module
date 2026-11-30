@@ -17,6 +17,9 @@ internal static class AuthorizationPolicies
     /// <summary>Reopen a closed claim (BR-ST-04).</summary>
     public const string CanReopenClaims = nameof(CanReopenClaims);
 
+    /// <summary>Open the Hangfire dashboard (decisions.md B23): Managers only.</summary>
+    public const string CanViewBackgroundJobs = nameof(CanViewBackgroundJobs);
+
     /// <summary>Supervisor and above; managers inherit supervisor rights (decisions.md D9).</summary>
     public static readonly string[] SupervisorOrAbove = [nameof(UserRole.Supervisor), nameof(UserRole.Manager)];
 }

@@ -34,13 +34,19 @@ internal static class AuthenticationSetup
                     RoleClaimType = ClaimsModuleClaimTypes.Role,
                     ClockSkew = TimeSpan.FromMinutes(1),
                 };
+                bearer.Events = new JwtBearerEvents
+                {
+                    OnMessageReceived = HangfireDashboard.ReadToken,
+                    OnTokenValidated = HangfireDashboard.KeepTokenInCookie,
+                };
             });
 
         services.AddAuthorizationBuilder()
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
             .AddPolicy(AuthorizationPolicies.CanApproveReserves, policy => policy.RequireRole(AuthorizationPolicies.SupervisorOrAbove))
             .AddPolicy(AuthorizationPolicies.CanSetReserveLimitOverride, policy => policy.RequireRole(nameof(UserRole.Manager)))
-            .AddPolicy(AuthorizationPolicies.CanReopenClaims, policy => policy.RequireRole(AuthorizationPolicies.SupervisorOrAbove));
+            .AddPolicy(AuthorizationPolicies.CanReopenClaims, policy => policy.RequireRole(AuthorizationPolicies.SupervisorOrAbove))
+            .AddPolicy(AuthorizationPolicies.CanViewBackgroundJobs, policy => policy.RequireRole(nameof(UserRole.Manager)));
 
         return services;
     }

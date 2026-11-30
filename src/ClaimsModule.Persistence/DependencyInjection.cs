@@ -1,7 +1,9 @@
 using ClaimsModule.Application.Abstractions.Audit;
+using ClaimsModule.Application.Abstractions.BackgroundJobs;
 using ClaimsModule.Application.Abstractions.Identity;
 using ClaimsModule.Application.Abstractions.Persistence;
 using ClaimsModule.Persistence.Audit;
+using ClaimsModule.Persistence.BackgroundJobs;
 using ClaimsModule.Persistence.ClaimNumbers;
 using ClaimsModule.Persistence.Identity;
 using ClaimsModule.Persistence.Interceptors;
@@ -19,7 +21,8 @@ public static class DependencyInjection
     public const string ConnectionStringName = "ClaimsDb";
 
     /// <summary>
-    /// Registers the DbContext, its read-only view, the Unit of Work, repositories, claim-number generator, audit log service and user directory.
+    /// Registers the DbContext, its read-only view, the Unit of Work, repositories, claim-number generator, audit log service,
+    /// user directory and the background jobs' cross-tenant scans.
     /// <c>ICurrentUser</c> is registered by Infrastructure, <c>ICorrelationContext</c> by the API and MediatR's
     /// <c>IPublisher</c> by Application.
     /// </summary>
@@ -45,6 +48,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditLogService, AuditLogService>();
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IReadDbContext, ReadDbContext>();
+        services.AddScoped<IJobScanReader, JobScanReader>();
 
         return services;
     }

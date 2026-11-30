@@ -64,13 +64,13 @@ dotnet test ClaimsModule.sln
 
 The integration tests need Docker running: they start their own throwaway SQL Server 2022 container, so they don't touch your local database. To run only the tests that need no Docker, run the Domain, Persistence and Application test projects one by one (`dotnet test tests/ClaimsModule.Domain.Tests` and so on).
 
-Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` covers the request pipeline (validation, logging), the handlers and the audit entries written for domain events; `ClaimsModule.IntegrationTests` calls the API over HTTP against a real SQL Server with the real migrations applied (sign-in, error responses, correlation ids, claim intake and later changes, the claim lifecycle, reserves and their approval, the claims list and detail, reference data).
+Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` covers the request pipeline (validation, logging), the handlers and the audit entries written for domain events; `ClaimsModule.IntegrationTests` calls the API over HTTP against a real SQL Server with the real migrations applied (sign-in, error responses, correlation ids, claim intake and later changes, the claim lifecycle, reserves and their approval, the claims list and detail, reference data, and the background jobs: GL posting, its failure and retry, recovery, SLA monitoring and the job dashboard).
 
 GitHub Actions runs the same build (with warnings treated as errors) and all four test projects on every pull request and every push to `dev` and `main` (`.github/workflows/ci.yml`).
 
 ## 3. Configuration (appsettings / environment variables)
 
-Keys, with example values. `ConnectionStrings:ClaimsDb`, the `Jwt` keys, `AutoMapper:LicenseKey` and the `ReserveAuthority` keys are used today; the storage keys are _TBD_ and arrive with document upload.
+Keys, with example values. `ConnectionStrings:ClaimsDb`, the `Jwt` keys, `AutoMapper:LicenseKey`, the `ReserveAuthority` keys and the `Hangfire` keys are used today; the storage keys are _TBD_ and arrive with document upload.
 
 | Key | Example | Purpose |
 | --- | --- | --- |
@@ -83,6 +83,9 @@ Keys, with example values. `ConnectionStrings:ClaimsDb`, the `Jwt` keys, `AutoMa
 | `ReserveAuthority:AutoApprovalLimit` | `10000` | Reserve transactions up to this amount (USD) are approved automatically; optional, `10000` by default |
 | `ReserveAuthority:SupervisorLimit` | `100000` | A Supervisor approves up to this amount, a Manager above it; optional, `100000` by default |
 | `ReserveAuthority:ClaimTotalLimit` | `10000000` | A claim's reserves can total more than this only after a Manager sets the override; optional, `10000000` by default |
+
+| `Hangfire:ServerEnabled` | `true` | Runs the background job server in the API and registers the recurring jobs; optional, `true` by default (the integration tests turn it off) |
+| `Hangfire:WorkerCount` | `2` | Background job workers, from 1 to 20; optional, `2` by default |
 
 The three reserve limits must not be negative and must rise in that order; the API refuses to start otherwise.
 
@@ -99,7 +102,7 @@ Run `dotnet ef` from the repository root and always pass both `--project src/Cla
 
 `dotnet ef` reads `ConnectionStrings:ClaimsDb` from the API's user secrets (step 4 above) or from the `ConnectionStrings__ClaimsDb` environment variable, which wins when both are set (CI and Azure use the variable). If neither is set, the command stops with a message saying how to set it.
 
-Migrations create the full schema and seed the reference data through EF Core `HasData`: the 10 cause of loss codes, the 5 simulated policies, the 12 status transitions and 3 test users (handler, supervisor, manager), all in one seeded organisation. They also add CHECK constraints, a trigger that keeps the audit log append-only, and turn on `READ_COMMITTED_SNAPSHOT`. No manual database setup is needed beyond this command.
+Migrations create the full schema and seed the reference data through EF Core `HasData`: the 10 cause of loss codes, the 5 simulated policies, the 12 status transitions and 3 test users (handler, supervisor, manager), all in one seeded organisation. They also add CHECK constraints, a trigger that keeps the audit log append-only, and turn on `READ_COMMITTED_SNAPSHOT`. No manual database setup is needed beyond this command. Run it before the first start of the API: the API's background jobs (Hangfire) create their own `HangFire` schema in the same database when they first use it.
 
 ## 5. Azure deployment
 
@@ -124,13 +127,12 @@ The API reaches the database and Blob storage through its managed identity, so n
 
 ## 6. Application walkthrough
 
-Available in the API today (try them from Swagger): `POST /api/claims` logs a new claim with its parties and risk objects and returns its claim number; `GET /api/claims` lists claims with filters (status, loss date range, handler, cause of loss, policy, search by claim number or client name) and paging; `GET /api/claims/{id}` returns the full claim; after intake, parties can be added and removed (`/api/claims/{id}/parties`), a policy linked (`PUT /api/claims/{id}/policy`), notes edited (`PUT /api/claims/{id}/notes`, up to 4000 characters), validation warnings acknowledged and critical issues waived with a reason (`/api/claims/{id}/validation-issues/{issueId}/acknowledge` and `/waive`), and the intake checks run again (`POST /api/claims/{id}/validate`); `PUT /api/claims/{id}/status` moves a claim through its lifecycle (open, investigate, pending payment, close, withdraw, and reopen for supervisors), checking the closing conditions and locking closed and withdrawn claims against edits; reserves are set at intake (optional `initialReserve`) or with `POST /api/claims/{id}/reserves` (Add, Adjust or Reverse) and `PUT /api/claims/{id}/reserves/{reserveId}` (adjust), approved, rejected or retracted with `POST /api/claims/{id}/reserves/{txnId}/approve`, `/reject` and `/retract`, and read with `GET /api/claims/{id}/reserves`; up to $10,000 is approved at once, a Supervisor approves up to $100,000 and a Manager above that, nobody approves their own, and a claim above $10,000,000 needs a Manager's `PUT /api/claims/{id}/reserve-limit-override`; `GET /api/reference/cause-of-loss-codes`, `GET /api/reference/claim-statuses`, `GET /api/policies/search?q=` and `GET /api/policies/{id}/coverage` serve the lookup data. Enum values travel as names, for example `"Draft"` or `"Claimant"`.
+Available in the API today (try them from Swagger): `POST /api/claims` logs a new claim with its parties and risk objects and returns its claim number; `GET /api/claims` lists claims with filters (status, loss date range, handler, cause of loss, policy, search by claim number or client name) and paging; `GET /api/claims/{id}` returns the full claim; after intake, parties can be added and removed (`/api/claims/{id}/parties`), a policy linked (`PUT /api/claims/{id}/policy`), notes edited (`PUT /api/claims/{id}/notes`, up to 4000 characters), validation warnings acknowledged and critical issues waived with a reason (`/api/claims/{id}/validation-issues/{issueId}/acknowledge` and `/waive`), and the intake checks run again (`POST /api/claims/{id}/validate`); `PUT /api/claims/{id}/status` moves a claim through its lifecycle (open, investigate, pending payment, close, withdraw, and reopen for supervisors), checking the closing conditions and locking closed and withdrawn claims against edits; reserves are set at intake (optional `initialReserve`) or with `POST /api/claims/{id}/reserves` (Add, Adjust or Reverse) and `PUT /api/claims/{id}/reserves/{reserveId}` (adjust), approved, rejected or retracted with `POST /api/claims/{id}/reserves/{txnId}/approve`, `/reject` and `/retract`, and read with `GET /api/claims/{id}/reserves`; every approved reserve change is posted to a simulated general ledger by a background job (the journal entry appears in the claim's audit log, and the transaction's posting status moves from `Pending` to `Posted`), retried automatically, and, if it still fails, retried by hand with `POST /api/claims/{id}/reserves/{txnId}/retry-posting`; every 15 minutes a job records Draft and Open claims not updated for 48 hours in the audit log (at most once a day per claim); a Manager sees the job dashboard at `/hangfire` (open `/hangfire?access_token=<token>` once in the browser); up to $10,000 is approved at once, a Supervisor approves up to $100,000 and a Manager above that, nobody approves their own, and a claim above $10,000,000 needs a Manager's `PUT /api/claims/{id}/reserve-limit-override`; `GET /api/reference/cause-of-loss-codes`, `GET /api/reference/claim-statuses`, `GET /api/policies/search?q=` and `GET /api/policies/{id}/coverage` serve the lookup data. Enum values travel as names, for example `"Draft"` or `"Claimant"`.
 
 Planned features:
 
 - **Claims dashboard:** a paginated, filterable list with colour-coded status badges.
 - **FNOL intake:** a 3-step form (policy and loss details, parties and risk objects, initial reserve and review) with a live authority threshold indicator.
 - **Claim detail:** Overview, Parties, Reserves (approve, reject, retract), Documents (upload, SAS download), and Audit Log tabs; status transitions with confirmation.
-- **Background jobs:** GL posting simulation (idempotent) and SLA monitoring every 15 minutes.
 
 Test users: one per role, `handler`, `supervisor` and `manager`, with no password. `POST /api/auth/token` with `{ "userName": "handler" }` returns a bearer token (also usable from Swagger); the frontend sign-in is _TBD_.

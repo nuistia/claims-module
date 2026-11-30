@@ -163,6 +163,9 @@ public sealed class ReserveTransaction : Entity
         CancelledAt = now;
     }
 
+    /// <summary>A failed posting is queued again; the job's conditional update only posts a Pending transaction.</summary>
+    internal void QueuePostingAgain() => PostingStatus = PostingStatus.Pending;
+
     private void SetBalancesAndQueuePosting(decimal previousBalance)
     {
         PreviousBalance = previousBalance;

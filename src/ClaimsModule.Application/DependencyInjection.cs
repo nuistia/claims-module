@@ -1,4 +1,6 @@
+using ClaimsModule.Application.Abstractions.Persistence;
 using ClaimsModule.Application.Behaviours;
+using ClaimsModule.Application.Reserves.GlPosting;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -7,7 +9,7 @@ namespace ClaimsModule.Application;
 public static class DependencyInjection
 {
     /// <summary>
-    /// Registers MediatR (handlers, domain event handlers, pipeline behaviours), the FluentValidation validators
+    /// Registers MediatR (handlers, domain event handlers, pipeline behaviours), the post-commit handlers, the FluentValidation validators
     /// and the AutoMapper profiles of this assembly. Behaviours run in the order added: logging, then validation,
     /// then the handler.
     /// </summary>
@@ -26,6 +28,9 @@ public static class DependencyInjection
             config.AddOpenBehavior(typeof(LoggingBehaviour<,>));
             config.AddOpenBehavior(typeof(ValidationBehaviour<,>));
         });
+
+        // Runs after the Unit of Work commits (ARCHITECTURE.md, section 4.2).
+        services.AddScoped<IPostCommitHandler, EnqueueGlPostingAfterCommit>();
 
         services.AddValidatorsFromAssembly(assembly, includeInternalTypes: true);
 

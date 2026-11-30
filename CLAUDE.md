@@ -75,7 +75,7 @@ Clean Architecture, using exactly these projects:
 | --- | --- |
 | `ClaimsModule.Domain` | Entities, value objects, domain events, enums, state machine, `Result`/`Error` types. No dependencies except `MediatR.Contracts` (for `INotification`). |
 | `ClaimsModule.Application` | Commands and queries, handlers, validators, DTOs, interfaces, AutoMapper profiles, pipeline behaviours |
-| `ClaimsModule.Infrastructure` | Storage services (Azure Blob / local), Hangfire job classes, clock, current-user service |
+| `ClaimsModule.Infrastructure` | Storage services (Azure Blob / local), Hangfire setup and job classes, clock, current-user service, correlation context |
 | `ClaimsModule.Persistence` | `DbContext`, `IEntityTypeConfiguration<T>` classes, migrations, repositories, Unit of Work, seed data |
 | `ClaimsModule.API` | Controllers, error-handling middleware, auth, Swagger, DI composition |
 
@@ -128,12 +128,13 @@ Rules:
 - CI: `.github/workflows/ci.yml` runs restore, a Release build with warnings as errors, and the Domain, Persistence, Application and Integration tests on every pull request and push to `dev` and `main`. A new test project must be added to the workflow.
 - Domain tests: `dotnet test tests/ClaimsModule.Domain.Tests`
 - Persistence model tests (no database needed): `dotnet test tests/ClaimsModule.Persistence.Tests`
-- Application tests (pipeline behaviours, audit handlers, validators, AutoMapper configuration): `dotnet test tests/ClaimsModule.Application.Tests`
-- Integration tests (API over HTTP against a throwaway SQL Server container, needs Docker running): `dotnet test tests/ClaimsModule.IntegrationTests`
+- Application tests (pipeline behaviours, audit handlers, validators, AutoMapper configuration, GL posting enqueue and journal): `dotnet test tests/ClaimsModule.Application.Tests`
+- Integration tests (API over HTTP against a throwaway SQL Server container, needs Docker running; the Hangfire server is off there, and tests run the jobs themselves): `dotnet test tests/ClaimsModule.IntegrationTests`
 - All tests: `dotnet test ClaimsModule.sln`
 - AutoMapper licence key (optional, only a warning without it): `dotnet user-secrets set "AutoMapper:LicenseKey" "<key>" --project src/ClaimsModule.API`
 - JWT signing key for local runs: `dotnet user-secrets set "Jwt:SigningKey" "<at least 32 characters>" --project src/ClaimsModule.API`
-- Run the API: `dotnet run --project src/ClaimsModule.API` (Swagger at http://localhost:5080/swagger)
+- Run the API: `dotnet run --project src/ClaimsModule.API` (Swagger at http://localhost:5080/swagger; apply the migrations first, because Hangfire creates its `HangFire` schema on first use)
+- Hangfire dashboard: http://localhost:5080/hangfire, Managers only; open `/hangfire?access_token=<manager token>` once (the token from `POST /api/auth/token`)
 - Local database: `docker compose up -d` (SQL Server 2022 on port 1433; sa password in the git-ignored `.env`, template in `.env.example`)
 - Connection string: `dotnet user-secrets set "ConnectionStrings:ClaimsDb" "<connection string>" --project src/ClaimsModule.API` (the design-time factory reads the same secrets; the `ConnectionStrings__ClaimsDb` environment variable overrides them)
 - EF tool: `dotnet tool restore` (pinned in `.config/dotnet-tools.json`)

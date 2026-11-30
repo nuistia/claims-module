@@ -74,6 +74,10 @@ public static class ReserveErrors
     public static readonly Error OnlySubmitterCanRetract = Error.Forbidden(
         "Reserve.OnlySubmitterCanRetract", "Only the submitter can retract a pending reserve.");
 
+    /// <summary>Spec 11.3: only a Failed GL posting has a retry button.</summary>
+    public static readonly Error PostingNotFailed = Error.BusinessRule(
+        "Reserve.Posting.NotFailed", "Only a failed GL posting can be retried.");
+
     /// <summary>BR-R-05: the approval would take the claim above $10M and the claim has no override.</summary>
     public static readonly Error ClaimLimitOverrideRequired = Error.BusinessRule(
         "Reserve.ClaimLimitOverrideRequired",

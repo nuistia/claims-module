@@ -235,7 +235,7 @@ public sealed class ReserveComponent : AggregateRoot
         CurrentAmount += transaction.Amount;
         claim.RecordReserveChange();
         RaiseDomainEvent(new ReserveTransactionApproved(
-            ClaimId, Id, transaction.Id, transaction.Amount, CurrentAmount, approverUserId, now));
+            ClaimId, Id, transaction.Id, transaction.IdempotencyKey, transaction.Amount, CurrentAmount, approverUserId, now));
         return transaction;
     }
 
@@ -301,6 +301,33 @@ public sealed class ReserveComponent : AggregateRoot
         transaction.Cancel(now);
         claim.RecordReserveChange();
         RaiseDomainEvent(new ReserveTransactionRetracted(ClaimId, Id, transaction.Id, transaction.Amount, userId, now));
+        return transaction;
+    }
+
+    /// <summary>
+    /// Queues a failed GL posting again (spec 11.3: the retry button on a Failed posting). Only the posting state
+    /// changes: the amount, the balance and the claim stay as they are, so the claim's SLA clock doesn't restart.
+    /// Allowed on a locked claim, because the transaction was approved before the claim was locked.
+    /// </summary>
+    /// <param name="transactionId">The transaction whose posting failed.</param>
+    /// <param name="requestedByUserId">The user who pressed retry.</param>
+    /// <param name="now">The current time (UTC).</param>
+    public Result<ReserveTransaction> RetryPosting(Guid transactionId, Guid requestedByUserId, DateTimeOffset now)
+    {
+        var transaction = _transactions.Find(t => t.Id == transactionId);
+        if (transaction is null)
+        {
+            return ReserveErrors.TransactionNotFound;
+        }
+
+        if (transaction.PostingStatus != PostingStatus.Failed)
+        {
+            return ReserveErrors.PostingNotFailed;
+        }
+
+        transaction.QueuePostingAgain();
+        RaiseDomainEvent(new ReserveTransactionPostingRetried(
+            ClaimId, Id, transaction.Id, transaction.IdempotencyKey, requestedByUserId, now));
         return transaction;
     }
 
@@ -397,7 +424,8 @@ public sealed class ReserveComponent : AggregateRoot
         {
             transaction.AutoApprove(CurrentAmount, now);
             CurrentAmount += transaction.Amount;
-            RaiseDomainEvent(new ReserveTransactionAutoApproved(ClaimId, Id, transaction.Id, transaction.Amount, CurrentAmount, now));
+            RaiseDomainEvent(new ReserveTransactionAutoApproved(
+                ClaimId, Id, transaction.Id, transaction.IdempotencyKey, transaction.Amount, CurrentAmount, now));
         }
 
         return new ReserveSubmission(transaction, exceedsClaimLimit);

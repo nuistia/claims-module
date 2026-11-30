@@ -1,6 +1,6 @@
 # ClaimsModule Architecture
 
-> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is in progress: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries, claim maintenance, the status workflow and the reserve domain rules are built; the reserve endpoints, the Hangfire jobs, documents and the Idempotency-Key header are next.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
+> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is in progress: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries, claim maintenance, the status workflow, the reserve workflow and its endpoints, and the Hangfire jobs (GL posting with retries and recovery, SLA monitoring) are built; documents and the Idempotency-Key header are next.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
 
 ClaimsModule is a standalone vertical slice of an insurance Claims Management system. It covers First Notice of Loss (FNOL) intake, the claim lifecycle, reserve management with authority-based approval, simulated general-ledger (GL) posting, document storage and an immutable audit log.
 
@@ -24,7 +24,7 @@ ClaimsModule.sln
 │   ├── ClaimsModule.Domain/            # Entities, value objects, enums, domain events, Result/Error types. No package references except MediatR.Contracts.
 │   ├── ClaimsModule.Application/       # Commands, queries, handlers, validators, DTOs, AutoMapper profiles, pipeline behaviours, interfaces
 │   ├── ClaimsModule.Persistence/       # DbContext, entity configurations, interceptors, migrations, seed data, repositories, Unit of Work
-│   ├── ClaimsModule.Infrastructure/    # Storage services, Hangfire jobs, current user, clock, job scheduler
+│   ├── ClaimsModule.Infrastructure/    # Hangfire setup, jobs and scheduler, current user, correlation context, options; storage services (next)
 │   └── ClaimsModule.API/               # Controllers, exception handler, auth, Swagger, DI composition root
 ├── tests/
 │   ├── ClaimsModule.Domain.Tests/      # xUnit: aggregates, value objects, transition table, boundary values
@@ -55,7 +55,7 @@ flowchart LR
 ```
 
 - **Domain** depends on nothing. Domain events implement `INotification` from the dependency-free `MediatR.Contracts` package, so Domain never references MediatR itself.
-- **Application** defines the ports it needs (`IClaimRepository`, `IUnitOfWork`, `IStorageService`, `IAuditLogService`, `IBackgroundJobScheduler`, `ICurrentUser`, `ICorrelationContext`, `IUserDirectory`, `IAccessTokenIssuer`, `IReadDbContext`). Persistence and Infrastructure implement them.
+- **Application** defines the ports it needs (`IClaimRepository`, `IUnitOfWork`, `IPostCommitHandler`, `IStorageService`, `IAuditLogService`, `IBackgroundJobScheduler`, `IJobScanReader`, `ICurrentUser`, `ICorrelationContext`, `IUserDirectory`, `IAccessTokenIssuer`, `IReadDbContext`). Persistence and Infrastructure implement them.
 - **API** is the only composition root. Each lower project exposes one `AddXxx(this IServiceCollection, IConfiguration)` extension method.
 - **Persistence vs Infrastructure:** the split is required by the assessment. Persistence owns everything EF Core. Infrastructure owns everything outside the process (Blob, Hangfire, identity).
 
@@ -186,6 +186,7 @@ Aggregates raise events into an internal list. The Unit of Work dispatches them 
 | `ReserveTransactionSubmitted` | `ReserveComponent.Submit` / `SubmitReversal` | Audit `RESERVE_CREATED` |
 | `ReserveTransactionAutoApproved` | `ReserveComponent.Submit` | Audit `RESERVE_AUTO_APPROVED`; **after commit:** enqueue GL posting |
 | `ReserveTransactionApproved` | `ReserveComponent.Approve` | Audit `RESERVE_APPROVED`; **after commit:** enqueue GL posting |
+| `ReserveTransactionPostingRetried` | `ReserveComponent.RetryPosting` | Audit `GL_POSTING_RETRY_REQUESTED` (an event type we added); **after commit:** enqueue GL posting with the same key |
 | `ReserveTransactionRejected` / `ReserveTransactionRetracted` | `ReserveComponent.Reject` / `Retract` | Audit `RESERVE_REJECTED` / `RESERVE_RETRACTED` |
 | `ReserveLimitOverrideSet` | `Claim.SetReserveLimitOverride` | Audit `RESERVE_LIMIT_OVERRIDE_SET` (an event type we added) |
 | `DocumentUploaded` | `ClaimDocument.Create` | Audit `DOCUMENT_UPLOADED` |
@@ -211,7 +212,7 @@ erDiagram
     AppUsers ||--o{ Claims : AssignedHandlerId
 ```
 
-Additional tables: `ClaimStatusTransitions` (FromStatus, ToStatus, RequiredRole), `ClaimNumberSequences` (OrganizationEntityId, Year, LastValue), `AppUsers`, `IdempotentRequests` (_Phase 3_), and the `HangFire` schema (_Phase 3_).
+Additional tables: `ClaimStatusTransitions` (FromStatus, ToStatus, RequiredRole), `ClaimNumberSequences` (OrganizationEntityId, Year, LastValue), `AppUsers`, `IdempotentRequests` (_Phase 3_), and the `HangFire` schema, which Hangfire creates and upgrades itself when the API first uses its storage, so it is not in the EF migrations (decisions.md B23). The database must exist by then: apply the migrations before the first start.
 
 **How it is built** (`ClaimsModule.Persistence`):
 
@@ -286,7 +287,7 @@ sequenceDiagram
 1. Opens a transaction (inside an `ExecutionStrategy`, for Azure SQL transient retries). When a command must write before the final save (claim numbers, 4.4), it wraps its work in `IUnitOfWork.ExecuteInTransactionAsync`, and the save joins that transaction. Changes are accepted only after the commit, so a retried transaction saves them again. Before a retry runs the work again, the change tracker is cleared, so the work must create or load everything it changes inside the delegate (decisions.md A22).
 2. Collects domain events from the tracked aggregates and dispatches them through `IPublisher`. Handlers write audit entries through `IAuditLogService`, which adds them to the same `DbContext`.
 3. Repeats until no new events appear, then calls `SaveChanges` and commits. **The audit entries are therefore atomic with the change they describe.**
-4. After the commit, runs `IPostCommitHandler`s _(Phase 3, with the jobs)_. This is where GL posting jobs are enqueued.
+4. After the commit, hands every event of that commit to the `IPostCommitHandler`s. `EnqueueGlPostingAfterCommit` queues a GL posting job for each approved, auto-approved or retried transaction. A handler failure is logged, not thrown, because the change is already committed. A retried transaction (step 1) starts its event list again, so the handlers see each event once.
 
 **Why the jobs are enqueued after the commit:** a job enqueued inside the transaction could run before the commit, or for a transaction that later rolls back. A crash between the commit and the enqueue would leave an approved transaction with `PostingStatus = Pending` and no job. A recurring `GlPostingRecoveryJob` (every 10 minutes) re-enqueues those. That is safe because the job is idempotent (4.5). Together this gives **at-least-once delivery with exactly-once effect**, without a full outbox table.
 
@@ -354,7 +355,7 @@ sequenceDiagram
         API->>Q: (after commit) Enqueue(txnId, key)
     end
     Q->>J: Execute
-    J->>J: tx: UPDATE ... SET PostingStatus='Posted' WHERE Id=@id AND PostingStatus<>'Posted'
+    J->>J: tx: UPDATE ... SET PostingStatus='Posted' WHERE Id=@id AND IdempotencyKey=@key AND PostingStatus='Pending'
     alt 1 row updated
         J->>J: insert GL_POSTING_SIMULATED audit entry, commit
     else 0 rows
@@ -364,8 +365,12 @@ sequenceDiagram
 
 - **Event-sourced balance.** Reserve transactions are inserted, never updated in amount. `ReserveComponent.CurrentAmount` is a cached projection, recalculated as the sum of AutoApproved and Approved transactions whenever one is approved. `PreviousBalance` and `NewBalance` are set at approval time, because other transactions may have been approved since submission.
 - **Change sequence.** `ReserveComponent.NextChangeSequence` is incremented inside the aggregate. Its `RowVer` plus the unique index `(ReserveComponentId, ChangeSequence)` guarantee no duplicates under concurrent submissions.
-- **Idempotent GL job.** The job's first write is a **conditional update**. If two runs race, only one updates the row; the other sees 0 rows and rolls back its audit insert. Checking the status first and writing later would leave a race window between the check and the write, and this avoids it.
-- **Failure handling.** `[AutomaticRetry(Attempts = 5)]` plus a Hangfire `IApplyStateFilter`: when the job enters the Failed state, it sets `PostingStatus = Failed` and writes `GL_POSTING_FAILED`. `POST /reserves/{txnId}/retry-posting` (our addition, backing the UI's retry button) re-enqueues the job with the same key.
+- **Idempotent GL job** (`GlPostingJob` → `PostGlReserveChangeCommand`, BR-R-06). The job's first write is a **conditional update** that only moves a `Pending` transaction to `Posted` (with `PostingJobId` and `PostedAt`); the `GL_POSTING_SIMULATED` entry is added in the same transaction only when that update changed a row. If two runs race, only one updates the row; the other changes nothing and writes nothing. Spec 12.1 says "check whether the key is already Posted, then write"; checking first and writing later would leave a race window, and this avoids it (decisions.md A6). Requiring `Pending` (not just "not Posted") also means a transaction still waiting for approval can never be posted.
+- **Job input.** The spec's `ReserveHistoryId`, `ClaimId` and `IdempotencyKey`, plus the tenant and the approving request's correlation id (`GlPostingJobRequest`), because a job has no signed-in user (4.11).
+- **Simulated journal** (spec 6.5): an increase is `DR Change in Outstanding Reserves / CR Outstanding Loss Reserves`; a decrease is the opposite entry, always with a positive amount (decisions.md B24). The description reads like the spec's ("…, Amount = 4,000.00 USD."), and `NewValue` holds the key, the job id and both accounts.
+- **Failure handling** (spec 12.1). `[AutomaticRetry(Attempts = 10)]`, Hangfire's default policy as the spec asks, with growing delays (about 7 hours in total). When the last attempt fails, the job lands in Failed, and `GlPostingFailureFilter` (an `IApplyStateFilter`) queues a `GlPostingFailureJob`. That job does the same kind of conditional update, from `Pending` to `Failed`, and writes `GL_POSTING_FAILED` with the reason. The filter only queues a job, because Hangfire calls it inside its own state change; the write then runs, and is retried, like any job (decisions.md B23).
+- **Retry** (spec 11.3). `POST /api/claims/{id}/reserves/{txnId}/retry-posting` (our addition, backing the UI's retry button) works only on a `Failed` posting (otherwise 422, `Reserve.Posting.NotFailed`). `ReserveComponent.RetryPosting` sets it back to `Pending` and raises `ReserveTransactionPostingRetried`; after the commit the job is queued again with the same key. Any signed-in user of the organisation may retry, because the transaction is already approved and only its posting runs again. Requeuing the failed job from the dashboard does nothing, because the transaction is no longer `Pending`; the endpoint is the way to retry.
+- **Recovery** (`GlPostingRecoveryJob`, `*/10 * * * *`). Approved transactions still `Pending` 10 minutes after approval are queued again (4.2).
 - **Rules enforced in `ReserveComponent`:**
   - BR-R-01 and B5: an Add is above zero (SubrogationRecoverable may be negative); an Adjust may lower the balance to zero but not below (except SubrogationRecoverable); zero is never a change. Reverse takes the balance to zero and fails at approval if the balance moved since (B20).
   - BR-R-02: authority from the absolute amount; the approver's or rejecter's role must cover it (Supervisor ≤ $100k, Manager above).
@@ -377,9 +382,11 @@ sequenceDiagram
 
 ### 4.6 SLA monitoring (`SlaMonitoringJob`, cron `*/15 * * * *`)
 
-1. Select claims with Status in (Draft, Open) where `UpdatedAt < now − 48h`.
+1. Select claims with Status in (Draft, Open) where `UpdatedAt < now − 48h`, across every organisation (`IJobScanReader`, 4.11).
 2. Leave out claims that already have an `SLA_BREACH_DETECTED` entry in the last 24h (one indexed `NOT EXISTS`).
-3. Write one audit entry per remaining claim through `IAuditLogService`. Make **no change to the Claim row**.
+3. Per organisation, send `RecordSlaBreachesCommand` in a scope with that tenant set. It checks each claim again (status, last update, last entry) and writes one entry per remaining claim through `IAuditLogService`, with the spec's description "Claim has not been updated in 48 hours". It makes **no change to the Claim row**. One correlation id ties a run's entries together.
+
+`[DisableConcurrentExecution]` keeps two runs from overlapping (for example a catch-up run when the app wakes), so the 24-hour rule can't be raced. The limits are `ClaimSla.BreachAfter` (48 hours) and `ClaimSla.BreachEntryInterval` (24 hours).
 
 **SLA breach is a derived value, not a stored flag.** Writing a flag would bump `UpdatedAt` and reset the 48-hour clock it measures. Instead, the list and detail queries compute `IsSlaBreached` from status and `UpdatedAt`, so the UI still shows a badge. This also resolves the conflict between the assessment ("flag them") and the spec ("do not change claim status").
 
@@ -397,7 +404,7 @@ sequenceDiagram
 - Every endpoint requires a signed-in user (a fallback policy) unless it is marked `[AllowAnonymous]`; today that is only the token endpoint. Swagger stays open (decisions.md A19).
 - Sign-in looks the user up before there is an organisation to filter by, so that one query skips the global query filters and checks soft delete itself (decisions.md A17).
 - Settings: `Jwt:Issuer`, `Jwt:Audience`, `Jwt:SigningKey` (at least 32 characters; user secrets locally, an app setting in Azure) and `Jwt:ExpiryMinutes`. They are validated at start-up, so a missing key stops the app instead of failing the first sign-in.
-- Policies: `CanApproveReserves` (Supervisor, Manager; approve and reject), `CanSetReserveLimitOverride` (Manager) and `CanReopenClaims` (Supervisor, Manager).
+- Policies: `CanApproveReserves` (Supervisor, Manager; approve and reject), `CanSetReserveLimitOverride` (Manager), `CanReopenClaims` (Supervisor, Manager) and `CanViewBackgroundJobs` (Manager; the Hangfire dashboard, 4.11).
 - Amount-level authority (supervisor up to $100k) is a **domain** rule, not an endpoint policy, because it depends on the transaction's data.
 
 ### 4.9 Error handling
@@ -430,17 +437,28 @@ An action filter on POST endpoints stores `(OrganizationEntityId, Key, RequestHa
 - A repeat with the same key and the same body returns the stored response.
 - The same key with a different body returns 422.
 
+### 4.11 Background jobs (Hangfire)
+
+- **Where they run.** Hangfire's server runs inside the API process (`AddHangfireServer`, 2 workers by default, `Hangfire:WorkerCount`). Jobs are stored in the application database, in Hangfire's `HangFire` schema, through `Microsoft.Data.SqlClient` like EF Core, so the managed-identity connection string works in Azure (decisions.md T8).
+- **Which jobs.** `GlPostingJob` (fire-and-forget, queued after commit), `GlPostingFailureJob` (queued by the failure filter), and two recurring jobs registered at start-up: `SlaMonitoringJob` (`*/15 * * * *`) and `GlPostingRecoveryJob` (`*/10 * * * *`). Cron times are UTC.
+- **Thin job classes.** Each job sets its context and sends one MediatR command (or runs one scan), so the logic is tested like any handler and goes through the same pipeline, Unit of Work and audit log service.
+- **Tenant and user in a job** (decisions.md B23). A job has no JWT. It enters its organisation in the scoped `BackgroundJobScope`, which `CurrentUser` falls back to, so the tenant filter and new rows use it; the user is null, so audit entries and modified columns show system work. The correlation id comes from the job's arguments (the approving request) or is new for the run.
+- **Cross-tenant scans.** The recurring jobs read across organisations through `IJobScanReader` (Persistence `JobScanReader`), which skips the tenant filter on purpose and checks soft delete itself. Nothing else uses it. Their writes then happen per organisation, with the filter on.
+- **Static configuration.** Hangfire keeps its storage, log provider and filters in static configuration, one per process. `HangfireSetup` adds the failure filter only once, so a second host in the same process (the integration tests start several) doesn't record a failure twice.
+- **Dashboard.** `/hangfire`, Managers only (4.8). A browser can't send a Bearer header when it opens a page, so the dashboard also accepts the token once as `?access_token=…` and keeps it in an HttpOnly, SameSite=Strict cookie limited to `/hangfire`; the token is validated like any Bearer token.
+- **Tests.** The integration tests turn the server off (`Hangfire:ServerEnabled = false`), so jobs stay in the queue. Each test reads the queue, runs the job itself in its own scope, and checks the database: queued only after approval, posted once even with 5 parallel runs, failure after the last retry, retry from the API, recovery, SLA boundaries and the 24-hour rule.
+
 ---
 
 ## 5. API surface
 
-Routes as in spec section 10 and assessment 3.3. JSON enums are sent and read as names (`"Draft"`, `"Claimant"`). `POST /api/claims` takes the whole intake in one body and returns 201 with the claim detail (decisions.md A25). `PUT /api/claims/{id}/status` takes the spec's `{ targetStatus, reason? }` plus `confirmOpenReserves` for CC-04, and returns 204 (decisions.md B16). `POST /api/claims/{id}/reserves` takes the spec's `{ component, amount, changeReason, transactionType }` (Add when the type is left out, no amount for a Reverse) and, like the adjust `PUT`, returns 201 with `{ transaction, warnings }`; approve, reject and retract return 200 with the transaction; the FNOL body takes an optional `initialReserve: { component, amount }` (decisions.md B22). **Additions** (needed by spec rules, marked in Swagger):
+Routes as in spec section 10 and assessment 3.3. JSON enums are sent and read as names (`"Draft"`, `"Claimant"`). `POST /api/claims` takes the whole intake in one body and returns 201 with the claim detail (decisions.md A25). `PUT /api/claims/{id}/status` takes the spec's `{ targetStatus, reason? }` plus `confirmOpenReserves` for CC-04, and returns 204 (decisions.md B16). `POST /api/claims/{id}/reserves` takes the spec's `{ component, amount, changeReason, transactionType }` (Add when the type is left out, no amount for a Reverse) and, like the adjust `PUT`, returns 201 with `{ transaction, warnings }`; approve, reject, retract and retry-posting return 200 with the transaction; the FNOL body takes an optional `initialReserve: { component, amount }` (decisions.md B22). **Additions** (needed by spec rules, marked in Swagger):
 
 | Route | Why |
 | --- | --- |
 | `PUT /api/claims/{id}/reserves/{reserveId}` | Assessment's "adjust" endpoint. Creates an `Adjust` transaction (no in-place update). |
 | `POST /api/claims/{id}/reserves/{txnId}/retract` | Spec 10.2 |
-| `POST /api/claims/{id}/reserves/{txnId}/retry-posting` | Retry button for Failed postings (spec 11.3) |
+| `POST /api/claims/{id}/reserves/{txnId}/retry-posting` | Retry button for Failed postings (spec 11.3). Only on a Failed posting; any signed-in user (decisions.md B23). |
 | `PUT /api/claims/{id}/policy` | BR-C-06 says reserves are blocked "until a policy is linked", so linking must be possible. Only while no policy is linked (decisions.md B11). |
 | `POST /api/claims/{id}/validate` | Spec 5.4 names a "validate endpoint". Runs the intake checks again and returns the claim's issues (decisions.md B12). |
 | `POST /api/claims/{id}/validation-issues/{issueId}/acknowledge` | Clears an open Warning (BR-C-02). Handler and above (decisions.md D8). |
@@ -485,7 +503,7 @@ flowchart LR
 
 Everything except the database stays inside Azure's free tiers (the author's account is a free account; decisions.md Z1 to Z4, Z13). The one-time manual setup is in [`docs/azure-setup.md`](docs/azure-setup.md).
 
-- The Hangfire server runs in-process with the API. That's the simplest option, and fine for this load. The dashboard is at `/hangfire`, restricted to managers.
+- The Hangfire server runs in-process with the API, with 2 workers. That's the simplest option, and fine for this load. The dashboard is at `/hangfire`, restricted to managers (4.11). Hangfire deletes succeeded jobs after 24 hours, so its tables stay small.
 - **App Service F1 has no "Always On"** (decisions.md Z2). The app sleeps after about 20 idle minutes, so recurring jobs run only while it is awake, and a missed recurring job runs once when the app wakes. That is acceptable for an assessment demo, but not for production: there, B1 or higher with Always On keeps the 15-minute SLA check on time. A sleeping API also stops Hangfire from polling the database.
 - **Azure SQL Basic** (decisions.md Z13, replacing the free offer of Z3): created by hand in the portal, because template deployments of a SQL server were refused in two regions and the portal offered no free offer. Basic (5 DTU, 2 GB) costs about $5 a month from the free account's credit and never pauses. Because a sleeping API stops Hangfire's polling, F1 still keeps the load low.
 - **No Key Vault** (decisions.md Z5): the API's system-assigned managed identity reaches SQL (Entra authentication) and Blob storage (Storage Blob Data Contributor, also used for user-delegation SAS). The JWT signing key is a GitHub environment secret, written to an App Service application setting by the deploy workflow.
