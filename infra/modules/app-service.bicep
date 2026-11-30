@@ -59,7 +59,8 @@ resource api 'Microsoft.Web/sites@2023-12-01' = {
           value: 'AzureBlob'
         }
         {
-          name: 'AzureBlobStorage__ServiceUri'
+          // Not 'AzureBlobStorage__...': App Service refuses app settings with that name (decisions.md B25).
+          name: 'BlobStorage__ServiceUri'
           value: blobServiceUri
         }
         {
