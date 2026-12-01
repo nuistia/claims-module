@@ -8,7 +8,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { EMPTY, Observable, catchError, finalize, map, of, switchMap } from 'rxjs';
+import { EMPTY, Observable, catchError, finalize, map, of, switchMap, tap } from 'rxjs';
 import { ClaimsService } from '../../../api/claims.service';
 import { ClaimDetail, ClaimStatus } from '../../../api/models';
 import { ReferenceDataService } from '../../../api/reference-data.service';
@@ -99,7 +99,8 @@ export class ClaimHeader {
 
   /**
    * Closing first loads the reserves for the checklist, then every move asks for confirmation in
-   * the dialog. On success the claim is loaded again, so the header shows the new status.
+   * the dialog. The button shows the loading state while a request runs, not while the dialog is
+   * open. On success the claim is loaded again, so the header shows the new status.
    */
   protected changeStatus(target: ClaimStatus): void {
     const claim = this.claim();
@@ -107,7 +108,9 @@ export class ClaimHeader {
 
     this.closingChecks(claim, target)
       .pipe(
+        tap(() => this.changing.set(false)),
         switchMap((checks) => this.confirm(claim, target, checks)),
+        tap((result) => this.changing.set(result !== undefined)),
         switchMap((result) =>
           result
             ? this._claims.changeStatus(claim.id, {

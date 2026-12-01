@@ -1,7 +1,12 @@
 <h2>{{ labels.notes }}</h2>
 <mat-form-field appearance="outline" class="notes">
-  <mat-label>{{ labels.notes }}</mat-label>
-  <textarea matInput [formControl]="notes" [rows]="rows" [maxlength]="maxLength"></textarea>
+  <textarea
+    matInput
+    [formControl]="notes"
+    [rows]="rows"
+    [maxlength]="maxLength"
+    [attr.aria-label]="labels.notes"
+  ></textarea>
   <mat-hint align="end">{{ counter() }}</mat-hint>
   <mat-error>{{ fieldError(notes) }}</mat-error>
 </mat-form-field>
