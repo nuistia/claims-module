@@ -1,0 +1,20 @@
+@use 'status-colors';
+@use 'tokens';
+
+:host {
+  display: inline-block;
+  padding: tokens.$space-xxs tokens.$space-s;
+  border-radius: tokens.$radius-pill;
+  font-size: tokens.$font-size-small;
+  font-weight: tokens.$font-weight-medium;
+  line-height: tokens.$line-height-badge;
+  white-space: nowrap;
+}
+
+// One class per status, from the same map that emits the --status-* properties.
+@each $name, $pair in status-colors.$status-colors {
+  :host(.status-#{$name}) {
+    background: var(--status-#{$name}-bg);
+    color: var(--status-#{$name}-text);
+  }
+}

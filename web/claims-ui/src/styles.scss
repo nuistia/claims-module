@@ -1,7 +1,9 @@
+@use 'styles/snackbar';
 @use 'styles/theme';
 @use 'styles/tokens';
 
 @include theme.apply;
+@include snackbar.apply;
 
 html,
 body {

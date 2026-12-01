@@ -1,5 +1,6 @@
 using ClaimsModule.Application.ReferenceData.GetCauseOfLossCodes;
 using ClaimsModule.Application.ReferenceData.GetClaimStatuses;
+using ClaimsModule.Application.ReferenceData.GetReserveAuthority;
 using ClaimsModule.Domain.ReferenceData.Enums;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -26,4 +27,13 @@ public sealed class ReferenceDataController : ApiControllerBase
     [ProducesResponseType<IReadOnlyList<ClaimStatusDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetClaimStatuses(CancellationToken cancellationToken) =>
         OkOrProblem(await Sender.Send(new GetClaimStatusesQuery(), cancellationToken));
+
+    /// <summary>
+    /// The reserve authority limits the API applies (spec 6.3, BR-R-05), for the authority indicator in the FNOL form
+    /// and the reserve panel.
+    /// </summary>
+    [HttpGet("reserve-authority")]
+    [ProducesResponseType<ReserveAuthorityDto>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetReserveAuthority(CancellationToken cancellationToken) =>
+        OkOrProblem(await Sender.Send(new GetReserveAuthorityQuery(), cancellationToken));
 }
