@@ -1,4 +1,9 @@
-import { ClaimSeverity, ClaimStatus, ValidationIssueStatus, ValidationSeverity } from '../../api/models';
+import {
+  ClaimSeverity,
+  ClaimStatus,
+  ValidationIssueStatus,
+  ValidationSeverity,
+} from '../../api/models';
 
 /** The five tabs of the claim detail (spec s.11.3), in order; the URL names them (`?tab=parties`). */
 export const ClaimDetailTabs = ['overview', 'parties', 'reserves', 'documents', 'audit'] as const;
@@ -27,6 +32,9 @@ export const ClaimDetailLimits = {
   /** A waived Critical issue's reason (ClaimValidationIssue.MessageMaxLength). */
   waiveReasonMaxLength: 500,
 } as const;
+
+/** The notes field's visible height, in text rows. */
+export const NotesTextareaRows = 5;
 
 /** The statuses in which a claim can't be edited (decisions.md B14); a status change still works. */
 export const LockedStatuses: readonly ClaimStatus[] = ['Closed', 'Withdrawn'];
@@ -127,7 +135,8 @@ export const ClaimDetailLabels = {
   acknowledged: 'Warning acknowledged.',
   waive: 'Waive',
   waiveTitle: 'Waive Critical issue',
-  waiveMessage: 'The issue no longer blocks opening the claim. The reason is kept in the audit log.',
+  waiveMessage:
+    'The issue no longer blocks opening the claim. The reason is kept in the audit log.',
   waiveReason: 'Waive reason',
   waived: 'Issue waived.',
   linkPolicy: 'Link policy',

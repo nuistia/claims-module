@@ -1,0 +1,15 @@
+<h2>{{ labels.notes }}</h2>
+<mat-form-field appearance="outline" class="notes">
+  <mat-label>{{ labels.notes }}</mat-label>
+  <textarea matInput [formControl]="notes" [rows]="rows" [maxlength]="maxLength"></textarea>
+  <mat-hint align="end">{{ counter() }}</mat-hint>
+  <mat-error>{{ fieldError(notes) }}</mat-error>
+</mat-form-field>
+<div class="actions">
+  <button mat-flat-button type="button" [disabled]="!canSave()" (click)="save()">
+    @if (saving()) {
+      <mat-spinner class="spinner" [diameter]="spinnerDiameter" />
+    }
+    {{ labels.saveNotes }}
+  </button>
+</div>

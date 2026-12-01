@@ -1,0 +1,66 @@
+@use 'tokens';
+
+.parties {
+  margin-top: tokens.$space-l;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: tokens.$space-s;
+
+  h2 {
+    margin: 0;
+    font: var(--mat-sys-title-medium);
+  }
+}
+
+.draft {
+  margin-bottom: tokens.$space-m;
+  padding: tokens.$space-m tokens.$space-m tokens.$space-xs;
+  border: tokens.$border-width dashed var(--mat-sys-outline-variant);
+  border-radius: tokens.$radius-l;
+}
+
+.draft-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: tokens.$space-s;
+  margin-bottom: tokens.$space-s;
+}
+
+table {
+  width: 100%;
+  overflow: hidden;
+  border: tokens.$border-width solid var(--mat-sys-outline-variant);
+  border-radius: tokens.$radius-l;
+  background: var(--mat-sys-surface-container-lowest);
+}
+
+// Spec s.11.3 asks for a role badge without colours: a neutral pill.
+.role {
+  padding: tokens.$space-xxs tokens.$space-s;
+  border-radius: tokens.$radius-pill;
+  background: var(--mat-sys-surface-container-high);
+  font-size: tokens.$font-size-small;
+  font-weight: tokens.$font-weight-medium;
+  line-height: tokens.$line-height-badge;
+  white-space: nowrap;
+}
+
+.state.inactive,
+.inactive-row td,
+.empty {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.actions {
+  text-align: right;
+}
+
+.spinner {
+  display: inline-block;
+  margin-right: tokens.$space-s;
+  vertical-align: middle;
+}

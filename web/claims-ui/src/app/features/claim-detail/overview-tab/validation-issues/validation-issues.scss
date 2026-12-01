@@ -1,0 +1,75 @@
+@use 'tokens';
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: tokens.$space-s;
+
+  h2 {
+    margin: 0;
+    font: var(--mat-sys-title-medium);
+  }
+}
+
+.issues {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.issue {
+  display: flex;
+  align-items: center;
+  gap: tokens.$space-m;
+  padding: tokens.$space-s 0;
+
+  & + & {
+    border-top: tokens.$border-width solid var(--mat-sys-outline-variant);
+  }
+
+  // Acknowledged, resolved and waived issues no longer need attention.
+  &.closed {
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+// Spec s.5.4 names the severities, not colours: red and amber from the signal colours.
+.severity {
+  flex: none;
+  padding: tokens.$space-xxs tokens.$space-s;
+  border-radius: tokens.$radius-pill;
+  font-size: tokens.$font-size-small;
+  font-weight: tokens.$font-weight-medium;
+  line-height: tokens.$line-height-badge;
+
+  &.critical {
+    background: var(--signal-danger-surface);
+    color: var(--signal-danger);
+  }
+
+  &.warning {
+    background: var(--signal-warning-surface);
+    color: var(--signal-warning);
+  }
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: tokens.$space-xxs;
+  min-width: 0;
+}
+
+.meta,
+.empty {
+  color: var(--mat-sys-on-surface-variant);
+  font-size: tokens.$font-size-small;
+}
+
+.spinner {
+  display: inline-block;
+  margin-right: tokens.$space-s;
+  vertical-align: middle;
+}

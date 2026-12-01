@@ -53,9 +53,12 @@ export class LossDetailsStep {
   protected readonly maxDate = new Date();
 
   /** The policy typeahead: the API's matches for the typed text (shared with Link policy). */
-  protected readonly policyOptions = toSignal(policySearch(this.form.controls.policy.valueChanges), {
-    initialValue: [] as Policy[],
-  });
+  protected readonly policyOptions = toSignal(
+    policySearch(this.form.controls.policy.valueChanges),
+    {
+      initialValue: [] as Policy[],
+    },
+  );
 
   /** Every active cause of loss code, fetched once (a failed lookup gives an empty list). */
   private readonly _causes = toSignal(

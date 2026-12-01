@@ -14,7 +14,9 @@
           [class.failed]="!check.passed && check.blocking"
           [class.warning]="!check.passed && !check.blocking"
         >
-          <mat-icon>{{ check.passed ? 'check_circle' : check.blocking ? 'cancel' : 'error' }}</mat-icon>
+          <mat-icon>{{
+            check.passed ? 'check_circle' : check.blocking ? 'cancel' : 'error'
+          }}</mat-icon>
           {{ check.label }}
         </li>
       }

@@ -15,3 +15,6 @@ export const FieldErrorMessages: Readonly<Record<string, string>> = {
 export function lengthCounterLabel(count: number, maxLength: number): string {
   return `${count} / ${maxLength}`;
 }
+
+/** The diameter of the spinner inside a busy button, in pixels (MatSpinner's input). */
+export const ButtonSpinnerDiameter = 18;

@@ -26,7 +26,7 @@ import {
   DisplayDateTimeFormat,
   EmptyValue,
 } from '../../../core/constants/display-labels';
-import { ButtonSpinnerDiameter } from '../../../core/constants/fnol-intake';
+import { ButtonSpinnerDiameter } from '../../../core/constants/forms';
 import { NotificationService } from '../../../core/notifications/notification.service';
 import { SlaMarker } from '../../../shared/sla-marker/sla-marker';
 import { StatusBadge } from '../../../shared/status-badge/status-badge';
@@ -132,7 +132,10 @@ export class ClaimHeader {
       });
   }
 
-  private closingChecks(claim: ClaimDetail, target: ClaimStatus): Observable<ClosingCheck[] | null> {
+  private closingChecks(
+    claim: ClaimDetail,
+    target: ClaimStatus,
+  ): Observable<ClosingCheck[] | null> {
     return target === 'Closed'
       ? this._reserves.get(claim.id).pipe(map((reserves) => closingChecks(claim, reserves)))
       : of(null);

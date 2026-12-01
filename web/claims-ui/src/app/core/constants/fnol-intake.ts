@@ -100,6 +100,3 @@ export function claimCreatedMessage(claimNumber: string): string {
 export function characterCountLabel(count: number, minimum: number): string {
   return `${count} / ${minimum} characters minimum`;
 }
-
-/** The diameter of the spinner inside the Create Claim button, in pixels (MatSpinner's input). */
-export const ButtonSpinnerDiameter = 18;

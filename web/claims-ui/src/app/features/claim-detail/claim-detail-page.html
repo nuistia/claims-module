@@ -11,11 +11,7 @@
     </section>
   } @else if (state.claim(); as claim) {
     <!-- Kept in the layout while reloading, so the screen doesn't jump. -->
-    <mat-progress-bar
-      class="progress"
-      mode="indeterminate"
-      [class.hidden]="!state.loading()"
-    />
+    <mat-progress-bar class="progress" mode="indeterminate" [class.hidden]="!state.loading()" />
 
     <app-claim-header [claim]="claim" />
 

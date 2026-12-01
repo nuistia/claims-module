@@ -20,8 +20,11 @@
       <dd>{{ claim().lossEvent.lossLocation ?? emptyValue }}</dd>
       <dt>{{ labels.estimatedLoss }}</dt>
       <dd>
-        @if (claim().lossEvent.estimatedLossAmount; as amount) {
-          {{ amount | money: claim().lossEvent.estimatedLossCurrency }}
+        @if (claim().lossEvent.estimatedLossAmount !== null) {
+          {{
+            claim().lossEvent.estimatedLossAmount
+              | money: claim().lossEvent.estimatedLossCurrency ?? undefined
+          }}
         } @else {
           {{ emptyValue }}
         }

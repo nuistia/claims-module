@@ -53,7 +53,11 @@ export class ClaimDetailPage {
   protected readonly labels = ClaimDetailLabels;
   protected readonly tabLabels = ClaimDetailTabLabels;
   /** The tabs built in a later step. */
-  protected readonly placeholderTabs: readonly ClaimDetailTab[] = ['reserves', 'documents', 'audit'];
+  protected readonly placeholderTabs: readonly ClaimDetailTab[] = [
+    'reserves',
+    'documents',
+    'audit',
+  ];
 
   /** The dashboard URL the claim was opened from, with its filters (see ClaimsListPage). */
   private readonly _returnUrl = returnUrlFrom(inject(Location).getState());
