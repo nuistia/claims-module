@@ -59,6 +59,12 @@ All of it fits an Azure free account. When the portal offers Microsoft Defender,
 13. The first run creates every resource and takes about 7 minutes. The frontend is built and uploaded to the Static Web App in the same run (no token to copy: the workflow reads it with the deploy identity). Its log shows the API and frontend URLs at the end.
 14. If the sign-in to Azure fails with "No matching federated identity record found", add a second federated credential with the subject shown in the error (step 5).
 
+### After the first deployment
+
+1. The run's last job prints the API and frontend URLs; they are also in the README.
+2. Open the frontend (the first request can take about a minute while the API wakes up) and check: switch the user in the header menu, open a claim and refresh the page, and upload a document and download it.
+3. Swagger is at `<API URL>/swagger`; get a token from `POST /api/auth/token` with `{ "userName": "manager" }`.
+
 ## Free-tier limits to keep in mind
 
 - **Azure SQL Basic:** about $5 a month, paid from the free account's credit; 2 GB of data. It never pauses, so the $1 budget alert fires after about a week: that is expected.

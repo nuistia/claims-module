@@ -24,7 +24,7 @@ namespace ClaimsModule.IntegrationTests.BackgroundJobs;
 /// retried from the API (spec 11.3). The recovery job queues postings lost between commit and enqueue.
 /// </summary>
 [Collection(ApiTestGroup.Name)]
-public class GlPostingJobTests
+public class PostGlReserveChangeJobTests
 {
     private const string Journal =
         "Simulated GL posting: DR Change in Outstanding Reserves / CR Outstanding Loss Reserves, Amount = 4,000.00 USD.";
@@ -37,7 +37,7 @@ public class GlPostingJobTests
 
     private readonly ClaimsApiFactory _factory;
 
-    public GlPostingJobTests(ClaimsApiFactory factory)
+    public PostGlReserveChangeJobTests(ClaimsApiFactory factory)
     {
         _factory = factory;
     }
@@ -163,7 +163,7 @@ public class GlPostingJobTests
     // Spec 12.1 failure handling: Hangfire retries a failing job (the default policy) and records nothing yet.
     [Theory]
     [InlineData(0)]
-    [InlineData(GlPostingJob.RetryAttempts - 1)]
+    [InlineData(PostGlReserveChangeJob.RetryAttempts - 1)]
     public async Task Failure_RetriesLeft_SchedulesRetryWithoutFailureJob(int retriesSoFar)
     {
         var (_, transactionId, request) = await AutoApprovedPostingAsync();
@@ -181,7 +181,7 @@ public class GlPostingJobTests
     {
         var (_, transactionId, request) = await AutoApprovedPostingAsync();
 
-        string state = FailPostingJob(request, GlPostingJob.RetryAttempts);
+        string state = FailPostingJob(request, PostGlReserveChangeJob.RetryAttempts);
 
         Assert.Equal(FailedState.StateName, state);
         var failure = Assert.Single(
@@ -346,7 +346,7 @@ public class GlPostingJobTests
     private string FailPostingJob(GlPostingJobRequest request, int retriesSoFar)
     {
         var client = _factory.Services.GetRequiredService<IBackgroundJobClient>();
-        string jobId = client.Enqueue<GlPostingJob>(job => job.ExecuteAsync(request, null, CancellationToken.None));
+        string jobId = client.Enqueue<PostGlReserveChangeJob>(job => job.ExecuteAsync(request, null, CancellationToken.None));
         using var connection = _factory.Services.GetRequiredService<JobStorage>().GetConnection();
         connection.SetJobParameter(jobId, RetryCountParameter, retriesSoFar.ToString(CultureInfo.InvariantCulture));
 

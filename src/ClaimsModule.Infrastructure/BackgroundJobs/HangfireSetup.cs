@@ -45,7 +45,7 @@ internal static class HangfireSetup
 
         services.AddScoped<BackgroundJobScope>();
         services.AddScoped<IBackgroundJobScheduler, HangfireBackgroundJobScheduler>();
-        services.AddScoped<GlPostingJob>();
+        services.AddScoped<PostGlReserveChangeJob>();
         services.AddScoped<GlPostingFailureJob>();
         services.AddScoped<GlPostingRecoveryJob>();
         services.AddScoped<SlaMonitoringJob>();

@@ -20,7 +20,7 @@ internal static class JobTestData
 
     /// <summary>The GL posting requests waiting in Hangfire's queue.</summary>
     public static IReadOnlyList<GlPostingJobRequest> QueuedGlPostings(this ClaimsApiFactory factory) =>
-        QueuedArguments<GlPostingJob>(factory).Select(args => (GlPostingJobRequest)args[0]!).ToList();
+        QueuedArguments<PostGlReserveChangeJob>(factory).Select(args => (GlPostingJobRequest)args[0]!).ToList();
 
     /// <summary>The arguments of every queued job of type <typeparamref name="TJob"/>.</summary>
     public static IReadOnlyList<IReadOnlyList<object?>> QueuedArguments<TJob>(this ClaimsApiFactory factory)
@@ -37,7 +37,7 @@ internal static class JobTestData
     public static async Task RunGlPostingAsync(this ClaimsApiFactory factory, GlPostingJobRequest request)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<GlPostingJob>().ExecuteAsync(request, null, default);
+        await scope.ServiceProvider.GetRequiredService<PostGlReserveChangeJob>().ExecuteAsync(request, null, default);
     }
 
     public static async Task<T> RunInScopeAsync<T>(this ClaimsApiFactory factory, Func<IServiceProvider, Task<T>> run)

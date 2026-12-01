@@ -174,6 +174,8 @@ jobs:
           ALTER ROLE db_datawriter ADD MEMBER [$API_APP_NAME];
           -- Hangfire creates and upgrades its own HangFire schema when the API starts.
           ALTER ROLE db_ddladmin ADD MEMBER [$API_APP_NAME];
+          -- The audit log is append-only (spec 14.2): no UPDATE or DELETE permission, whatever the roles grant.
+          DENY UPDATE, DELETE ON dbo.ClaimAuditLog TO [$API_APP_NAME];
           SQL
 
           "$RUNNER_TEMP/sqlcmd" \

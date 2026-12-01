@@ -1,5 +1,5 @@
 <mat-toolbar class="toolbar">
-  <a class="brand" [routerLink]="claimsPath">Claims</a>
+  <a class="brand" [routerLink]="claimsPath">{{ labels.brand }}</a>
   <span class="spacer"></span>
   <app-user-menu />
   @let isDark = theme.mode() === 'dark';
@@ -7,8 +7,8 @@
     mat-icon-button
     type="button"
     (click)="theme.toggle()"
-    [attr.aria-label]="isDark ? 'Switch to light theme' : 'Switch to dark theme'"
-    [matTooltip]="isDark ? 'Light theme' : 'Dark theme'"
+    [attr.aria-label]="isDark ? labels.switchToLight : labels.switchToDark"
+    [matTooltip]="isDark ? labels.lightTheme : labels.darkTheme"
   >
     <mat-icon>{{ isDark ? 'light_mode' : 'dark_mode' }}</mat-icon>
   </button>

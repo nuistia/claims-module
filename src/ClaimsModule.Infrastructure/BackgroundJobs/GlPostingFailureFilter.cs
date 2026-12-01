@@ -6,7 +6,7 @@ using Hangfire.Storage;
 namespace ClaimsModule.Infrastructure.BackgroundJobs;
 
 /// <summary>
-/// When a <see cref="GlPostingJob"/> lands in the Failed state (its retries are used up), queues a
+/// When a <see cref="PostGlReserveChangeJob"/> lands in the Failed state (its retries are used up), queues a
 /// <see cref="GlPostingFailureJob"/> to record the failure on the transaction (spec 12.1, failure handling).
 /// </summary>
 /// <remarks>
@@ -21,7 +21,7 @@ internal sealed class GlPostingFailureFilter : IApplyStateFilter
         ArgumentNullException.ThrowIfNull(context);
 
         if (context.NewState is not FailedState failed
-            || context.BackgroundJob.Job?.Type != typeof(GlPostingJob)
+            || context.BackgroundJob.Job?.Type != typeof(PostGlReserveChangeJob)
             || context.BackgroundJob.Job.Args.Count == 0
             || context.BackgroundJob.Job.Args[0] is not GlPostingJobRequest request)
         {
