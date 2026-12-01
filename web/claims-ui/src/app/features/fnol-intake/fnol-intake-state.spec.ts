@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { FnolSteps } from '../../core/constants/fnol-intake';
 import { ServerErrorKey } from '../../shared/forms/server-errors';
-import { createPartyForm } from './fnol-intake-form';
+import { createPartyForm } from '../../shared/party-form/party-form';
 import { FnolIntakeState } from './fnol-intake-state';
 
 describe('FnolIntakeState', () => {

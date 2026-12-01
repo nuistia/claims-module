@@ -1,28 +1,21 @@
 import { Component, inject } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { AssetTypes, PartyRoles, PartyTypes } from '../../../api/models';
+import { AssetTypes } from '../../../api/models';
 import {
   AssetTypeLabels,
   PartyRoleLabels,
   PartyTypeLabels,
 } from '../../../core/constants/display-labels';
 import { FnolLabels } from '../../../core/constants/fnol-intake';
-import {
-  copyPartyForm,
-  copyRiskObjectForm,
-  fieldError,
-  hasClaimant,
-  PartyForm,
-  partyName,
-  revalidateNames,
-  serverErrorMessages,
-} from '../fnol-intake-form';
+import { serverErrorMessages } from '../../../shared/forms/field-error';
+import { PartyFields } from '../../../shared/party-form/party-fields';
+import { contactLine, copyPartyForm, partyName } from '../../../shared/party-form/party-form';
+import { copyRiskObjectForm, fieldError, hasClaimant } from '../fnol-intake-form';
 import { FnolIntakeState } from '../fnol-intake-state';
 
 /**
@@ -35,11 +28,11 @@ import { FnolIntakeState } from '../fnol-intake-state';
   imports: [
     ReactiveFormsModule,
     MatButtonModule,
-    MatButtonToggleModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    PartyFields,
   ],
   templateUrl: './parties-step.html',
   styleUrl: './parties-step.scss',
@@ -52,8 +45,6 @@ export class PartiesStep {
   protected readonly riskObjectDraft = this.form.controls.riskObjectDraft;
 
   protected readonly labels = FnolLabels;
-  protected readonly partyRoles = PartyRoles;
-  protected readonly partyTypes = PartyTypes;
   protected readonly assetTypes = AssetTypes;
   protected readonly partyRoleLabels = PartyRoleLabels;
   protected readonly partyTypeLabels = PartyTypeLabels;
@@ -61,11 +52,7 @@ export class PartiesStep {
   protected readonly fieldError = fieldError;
   protected readonly partyName = partyName;
   protected readonly serverErrorMessages = serverErrorMessages;
-
-  /** "claims@meridian.test · +1 555 0100", or empty without contact details. */
-  protected contactLine(party: PartyForm['value']): string {
-    return [party.email, party.phone].filter((part) => !!part).join(' · ');
-  }
+  protected readonly contactLine = contactLine;
 
   protected hasClaimant(): boolean {
     return hasClaimant(this.parties);
@@ -74,11 +61,6 @@ export class PartiesStep {
   protected addParty(): void {
     this.partyDraft.reset();
     this.partyDraft.enable();
-  }
-
-  /** The name fields required depend on the type, so they are checked again when it changes. */
-  protected partyTypeChanged(): void {
-    revalidateNames(this.partyDraft);
   }
 
   protected saveParty(): void {

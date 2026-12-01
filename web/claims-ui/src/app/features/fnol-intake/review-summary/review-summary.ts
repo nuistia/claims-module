@@ -10,7 +10,8 @@ import {
 } from '../../../core/constants/display-labels';
 import { FnolLabels } from '../../../core/constants/fnol-intake';
 import { MoneyPipe } from '../../../shared/pipes/money.pipe';
-import { lossDateTime, partyName } from '../fnol-intake-form';
+import { partyName } from '../../../shared/party-form/party-form';
+import { lossDateTime } from '../fnol-intake-form';
 import { FnolIntakeState } from '../fnol-intake-state';
 
 /** Step 3's read-only review of everything entered (spec s.11.2), before Create Claim. */

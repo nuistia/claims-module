@@ -1,0 +1,59 @@
+<h2 mat-dialog-title>{{ title }}</h2>
+<mat-dialog-content>
+  <p class="message">{{ message }}</p>
+  @if (isReopen) {
+    <p class="note">{{ labels.reopenNote }}</p>
+  }
+
+  @if (data.checks; as checks) {
+    <h3 class="checklist-title">{{ labels.closingChecklist }}</h3>
+    <ul class="checklist">
+      @for (check of checks; track check.id) {
+        <li
+          [class.passed]="check.passed"
+          [class.failed]="!check.passed && check.blocking"
+          [class.warning]="!check.passed && !check.blocking"
+        >
+          <mat-icon>{{
+            check.passed ? 'check_circle' : check.blocking ? 'cancel' : 'error'
+          }}</mat-icon>
+          {{ check.label }}
+        </li>
+      }
+    </ul>
+    @if (blocked) {
+      <p class="blocked" role="alert">{{ labels.closingBlocked }}</p>
+    }
+  }
+
+  @if (!blocked) {
+    <form [formGroup]="form" (ngSubmit)="confirm()">
+      @if (needsConfirmation) {
+        <mat-checkbox formControlName="confirmOpenReserves">{{
+          labels.confirmOpenReserves
+        }}</mat-checkbox>
+      }
+      @if (reasonRule.label; as reasonLabel) {
+        <mat-form-field class="reason" appearance="outline">
+          <mat-label>{{ reasonLabel }}</mat-label>
+          <textarea
+            matInput
+            formControlName="reason"
+            [maxlength]="maxLength"
+            [required]="reasonRule.required"
+          ></textarea>
+          <mat-hint align="end">{{ reasonCounter() }}</mat-hint>
+          @if (form.controls.reason.hasError('required')) {
+            <mat-error>{{ labels.reasonRequired }}</mat-error>
+          }
+        </mat-form-field>
+      }
+    </form>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button type="button" mat-dialog-close>{{ labels.cancel }}</button>
+  <button mat-flat-button type="button" [disabled]="!canConfirm()" (click)="confirm()">
+    {{ labels.statusConfirm }}
+  </button>
+</mat-dialog-actions>

@@ -11,12 +11,8 @@ import { EMPTY, finalize, map, of, switchMap } from 'rxjs';
 import { ClaimsService } from '../../api/claims.service';
 import { CreateClaimCommand, IntakeIssue, ProblemDetails } from '../../api/models';
 import { AppPaths } from '../../core/constants/app-paths';
-import {
-  ButtonSpinnerDiameter,
-  FnolLabels,
-  FnolSteps,
-  claimCreatedMessage,
-} from '../../core/constants/fnol-intake';
+import { FnolLabels, FnolSteps, claimCreatedMessage } from '../../core/constants/fnol-intake';
+import { ButtonSpinnerDiameter } from '../../core/constants/forms';
 import { NotificationService } from '../../core/notifications/notification.service';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { FnolIntakeState } from './fnol-intake-state';

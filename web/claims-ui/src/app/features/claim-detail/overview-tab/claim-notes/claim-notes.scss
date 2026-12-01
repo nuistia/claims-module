@@ -1,0 +1,21 @@
+@use 'tokens';
+
+h2 {
+  margin: 0 0 tokens.$space-s;
+  font: var(--mat-sys-title-medium);
+}
+
+.notes {
+  width: 100%;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.spinner {
+  display: inline-block;
+  margin-right: tokens.$space-s;
+  vertical-align: middle;
+}

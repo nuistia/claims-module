@@ -1,0 +1,59 @@
+@use 'tokens';
+
+.message,
+.note {
+  margin: 0;
+}
+
+.note {
+  margin-top: tokens.$space-xs;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.checklist-title {
+  margin: tokens.$space-m 0 tokens.$space-xs;
+  font: var(--mat-sys-title-small);
+}
+
+.checklist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: tokens.$space-s;
+    padding: tokens.$space-xxs 0;
+  }
+
+  // Spec s.11.3 names no colours for the checklist; the signal colours keep it consistent with the
+  // other green / amber / red states.
+  .passed mat-icon {
+    color: var(--signal-success);
+  }
+
+  .failed mat-icon {
+    color: var(--signal-danger);
+  }
+
+  .warning mat-icon {
+    color: var(--signal-warning);
+  }
+}
+
+.blocked {
+  margin: tokens.$space-s 0 0;
+  color: var(--signal-danger);
+  font-size: tokens.$font-size-small;
+}
+
+mat-checkbox {
+  display: block;
+  margin-top: tokens.$space-m;
+}
+
+.reason {
+  width: 100%;
+  margin-top: tokens.$space-m;
+}

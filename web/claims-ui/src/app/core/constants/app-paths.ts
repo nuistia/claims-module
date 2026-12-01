@@ -4,3 +4,9 @@ export const AppPaths = {
   newClaim: 'new',
   claimIdParam: 'id',
 } as const;
+
+/** Keys of the router's navigation state (`history.state`). */
+export const NavigationStateKeys = {
+  /** The dashboard URL a claim was opened from, for the claim's Back link. */
+  returnUrl: 'returnUrl',
+} as const;

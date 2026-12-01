@@ -12,7 +12,6 @@ import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
-import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   catchError,
@@ -27,7 +26,7 @@ import {
 import { ClaimsService } from '../../api/claims.service';
 import { ClaimStatus, ClaimStatuses, ClaimSummary, PagedResult } from '../../api/models';
 import { ReferenceDataService } from '../../api/reference-data.service';
-import { AppPaths } from '../../core/constants/app-paths';
+import { AppPaths, NavigationStateKeys } from '../../core/constants/app-paths';
 import {
   ClaimsFilterDebounceMs,
   ClaimsListColumns,
@@ -42,6 +41,7 @@ import {
   EmptyValue,
 } from '../../core/constants/display-labels';
 import { MoneyPipe } from '../../shared/pipes/money.pipe';
+import { SlaMarker } from '../../shared/sla-marker/sla-marker';
 import { StatusBadge } from '../../shared/status-badge/status-badge';
 import {
   ClaimsListFilters,
@@ -77,8 +77,8 @@ import {
     MatProgressBarModule,
     MatSelectModule,
     MatTableModule,
-    MatTooltipModule,
     MoneyPipe,
+    SlaMarker,
     StatusBadge,
   ],
   // The date range picker works with plain JavaScript Dates.
@@ -179,8 +179,11 @@ export class ClaimsListPage {
     this.navigate({ ...this.state(), page: event.pageIndex + FirstPage, pageSize: event.pageSize });
   }
 
+  /** Opens the claim; its Back link returns to this URL, so the filters and the page are kept. */
   protected openClaim(claim: ClaimSummary): void {
-    void this._router.navigate(['/', AppPaths.claims, claim.id]);
+    void this._router.navigate(['/', AppPaths.claims, claim.id], {
+      state: { [NavigationStateKeys.returnUrl]: this._router.url },
+    });
   }
 
   private showResult(result: PagedResult<ClaimSummary>): void {

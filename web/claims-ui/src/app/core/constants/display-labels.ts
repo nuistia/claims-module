@@ -56,6 +56,12 @@ export const AuthorityIndicatorLabels: Readonly<Record<RequiredAuthority, string
   Manager: '⚠ Manager approval required',
 };
 
+/** The SLA breached marker (decisions.md F7): the SLA job flags claims not updated for 48 hours. */
+export const SlaMarkerLabels = {
+  text: 'SLA breached',
+  hint: 'Not updated for 48 hours',
+} as const;
+
 /** Placeholder for an empty value. */
 export const EmptyValue = '—';
 

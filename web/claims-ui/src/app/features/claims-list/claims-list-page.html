@@ -100,9 +100,7 @@
           <span class="status">
             <app-status-badge [status]="claim.status" />
             @if (claim.isSlaBreached) {
-              <span class="sla" [matTooltip]="labels.slaBreachedHint">{{
-                labels.slaBreached
-              }}</span>
+              <app-sla-marker />
             }
           </span>
         </td>

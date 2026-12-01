@@ -37,8 +37,6 @@ export const ClaimsListLabels = {
   title: 'Claims',
   logNewClaim: 'Log New Claim',
   clearFilters: 'Clear filters',
-  slaBreached: 'SLA breached',
-  slaBreachedHint: 'Not updated for 48 hours',
   emptyFiltered: 'No claims match these filters.',
   emptyFilteredHint: 'Try a wider date range or fewer statuses.',
   emptyAll: 'No claims yet.',

@@ -1,0 +1,44 @@
+@use 'tokens';
+
+.back {
+  margin: 0 0 tokens.$space-s (-(tokens.$space-s));
+}
+
+.progress {
+  height: tokens.$progress-bar-height;
+
+  &.hidden {
+    visibility: hidden;
+  }
+}
+
+.locked {
+  margin: tokens.$space-m 0 0;
+  padding: tokens.$space-xs tokens.$space-s;
+  border-radius: tokens.$radius-s;
+  background: var(--mat-sys-surface-container);
+  color: var(--mat-sys-on-surface-variant);
+  font-size: tokens.$font-size-small;
+}
+
+.tabs {
+  margin-top: tokens.$space-l;
+}
+
+.placeholder,
+.not-found p {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.placeholder {
+  margin: tokens.$space-l 0;
+}
+
+.not-found {
+  padding: tokens.$empty-state-padding 0;
+  text-align: center;
+
+  h1 {
+    margin: 0 0 tokens.$space-s;
+  }
+}
