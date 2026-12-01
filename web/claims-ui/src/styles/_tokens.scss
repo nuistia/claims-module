@@ -44,3 +44,13 @@ $border-width: 1px;
 $layout-min-width: 1280px;
 $layout-content-max-width: 1200px;
 $toolbar-height: 56px;
+
+// ----- Claims dashboard -----
+$filter-field-width: 200px;
+// The loss date range holds two dates side by side.
+$filter-field-width-wide: 260px;
+// Space kept for the progress bar, so the table doesn't jump while a page loads.
+$progress-bar-height: 4px;
+// Rows of the previous page fade while the next page loads.
+$stale-opacity: 0.6;
+$empty-state-padding: 64px;

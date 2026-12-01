@@ -100,6 +100,31 @@ public class ClaimQueriesTests
         Assert.Equal(0, closed.GetProperty("totalCount").GetInt32());
     }
 
+    // Spec 11.1 and decisions.md F1: the handler filter matches part of the assigned handler's name; claims
+    // without a handler (every Draft) never match.
+    [Theory]
+    [InlineData("handler", true)]
+    [InlineData("CLAIMS HAND", true)]
+    [InlineData("Supervisor", false)]
+    [InlineData("%", false)]
+    public async Task List_AssignedHandlerFilter_MatchesPartOfName(string handler, bool expectFound)
+    {
+        using var client = await _factory.CreateClient().SignInAsAsync("handler");
+        var opened = await client.CreateClaimAsync(ClaimRequests.ValidBody(null));
+        var draft = await client.CreateClaimAsync(ClaimRequests.ValidBody(null));
+        using var response = await client.PutAsJsonAsync($"/api/claims/{opened.GetProperty("id").GetGuid()}/status", new { targetStatus = "Open" });
+        response.EnsureSuccessStatusCode();
+        var handlerParam = Uri.EscapeDataString(handler);
+
+        var openedPage = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/claims?search={opened.GetProperty("claimNumber").GetString()}&assignedHandler={handlerParam}");
+        var draftPage = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/claims?search={draft.GetProperty("claimNumber").GetString()}&assignedHandler={handlerParam}");
+
+        Assert.Equal(expectFound ? 1 : 0, openedPage.GetProperty("totalCount").GetInt32());
+        Assert.Equal(0, draftPage.GetProperty("totalCount").GetInt32());
+    }
+
     // Loss date range: both ends inclusive, by UTC day (boundary values on each side).
     [Theory]
     [InlineData("2025-06-15", "2025-06-15", true)]

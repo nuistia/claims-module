@@ -24,6 +24,12 @@ public sealed record ListClaimsQuery : IQuery<PagedResult<ClaimSummaryDto>>
 
     public Guid? AssignedHandlerId { get; init; }
 
+    /// <summary>
+    /// Part of the assigned handler's display name. The dashboard's handler text search (spec 11.1); spec 10.1 only
+    /// lists <see cref="AssignedHandlerId"/>, so this is an extra parameter (decisions.md F1).
+    /// </summary>
+    public string? AssignedHandler { get; init; }
+
     public string? CauseOfLossCode { get; init; }
 
     public Guid? PolicyId { get; init; }

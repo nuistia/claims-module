@@ -17,5 +17,6 @@ internal sealed class ListClaimsQueryValidator : AbstractValidator<ListClaimsQue
             .When(q => q.DateFrom.HasValue && q.DateTo.HasValue)
             .WithMessage("'Date To' must be on or after 'Date From'.");
         RuleFor(q => q.Search).MaximumLength(SearchMaxLength);
+        RuleFor(q => q.AssignedHandler).MaximumLength(SearchMaxLength);
     }
 }
