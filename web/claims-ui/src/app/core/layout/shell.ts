@@ -4,6 +4,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink, RouterOutlet } from '@angular/router';
+import { UserMenu } from '../auth/user-menu';
 import { AppPaths } from '../constants/app-paths';
 import { ThemeService } from '../theme/theme.service';
 
@@ -17,6 +18,7 @@ import { ThemeService } from '../theme/theme.service';
     MatTooltipModule,
     RouterLink,
     RouterOutlet,
+    UserMenu,
   ],
   templateUrl: './shell.html',
   styleUrl: './shell.scss',

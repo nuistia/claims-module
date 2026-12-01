@@ -79,5 +79,6 @@
     );
 
     @include status-colors.status-color-properties;
+    @include colors.signal-color-properties;
   }
 }

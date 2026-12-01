@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ClaimsModule.IntegrationTests.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
 
 namespace ClaimsModule.IntegrationTests.ReferenceData;
 
@@ -72,6 +73,54 @@ public class ReferenceDataEndpointsTests
         Assert.Empty(statuses["Withdrawn"]);
         Assert.Equal("Supervisor", statuses["Closed"]["Reopened"]);
         Assert.All(statuses.Where(s => s.Key != "Closed").SelectMany(s => s.Value.Values), role => Assert.Equal("Handler", role));
+    }
+
+    #endregion
+
+    #region GetReserveAuthority tests
+
+    // Spec 6.3 and BR-R-05: the spec's limits when the ReserveAuthority section is left out.
+    [Fact]
+    public async Task GetReserveAuthority_DefaultOptions_ReturnsSpecLimits()
+    {
+        using var client = await _factory.CreateClient().SignInAsAsync("handler");
+
+        var limits = await client.GetFromJsonAsync<JsonElement>("/api/reference/reserve-authority");
+
+        Assert.Equal(10_000m, limits.GetProperty("autoApprovalLimit").GetDecimal());
+        Assert.Equal(100_000m, limits.GetProperty("supervisorLimit").GetDecimal());
+        Assert.Equal(10_000_000m, limits.GetProperty("claimTotalLimit").GetDecimal());
+        Assert.Equal("USD", limits.GetProperty("currency").GetString());
+    }
+
+    // The endpoint reads the same options the reserve handlers use, so a configured limit shows up here too.
+    [Fact]
+    public async Task GetReserveAuthority_ConfiguredLimits_ReturnsThem()
+    {
+        JsonElement limits;
+        using (var factory = _factory.WithWebHostBuilder(builder => builder
+            .UseSetting("ReserveAuthority:AutoApprovalLimit", "500")
+            .UseSetting("ReserveAuthority:SupervisorLimit", "5000")))
+        {
+            using var client = await factory.CreateClient().SignInAsAsync("handler");
+            limits = (await client.GetFromJsonAsync<JsonElement>("/api/reference/reserve-authority")).Clone();
+        }
+
+        _factory.RestoreHangfireGlobals();
+
+        Assert.Equal(500m, limits.GetProperty("autoApprovalLimit").GetDecimal());
+        Assert.Equal(5_000m, limits.GetProperty("supervisorLimit").GetDecimal());
+        Assert.Equal(10_000_000m, limits.GetProperty("claimTotalLimit").GetDecimal());
+    }
+
+    [Fact]
+    public async Task GetReserveAuthority_Anonymous_Returns401()
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/reference/reserve-authority");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     #endregion

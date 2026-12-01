@@ -123,7 +123,8 @@ Rules:
 - Every API error appears in a Material snackbar. Every async action shows a loading state and disables its button.
 - Reactive Forms throughout, with Material `mat-error` messages and a custom primary palette. Layout must work from 1280px wide.
 - Minimal, calm UI with a light and a dark theme; the spec's colours wherever it names them (status badges, spec 11.1); every other colour neutral (muted green accent, warm greys).
-- No literal colours, sizes or other values in components: styling tokens live in `src/styles/` (`_tokens.scss`, `_colors.scss`, `_status-colors.scss`, `_theme-colors.scss`), TypeScript constants in `core/constants`.
+- No literal colours, sizes or other values in components: styling tokens live in `src/styles/` (`_tokens.scss`, `_colors.scss` with the `--signal-*` colours, `_status-colors.scss`, `_theme-colors.scss`), TypeScript constants in `core/constants`.
+- HTTP: one typed service per resource in `src/app/api`; the interceptors in `core/http` add the Bearer token and a correlation id and show every API error in a snackbar; forms put 422 messages on their fields with `applyServerErrors`.
 - Angular style guide file naming (`shell.ts` / class `Shell`, no `.component` suffix); standalone components, signals, zoneless.
 - Templates always live in a separate `<name>.html` file (`templateUrl`), never inline, even for one line; styles go in `<name>.scss` when the component has any.
 

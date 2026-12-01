@@ -1,0 +1,16 @@
+@use 'tokens';
+
+.indicator {
+  display: inline-block;
+  padding: tokens.$space-xs tokens.$space-s;
+  border-radius: tokens.$radius-s;
+  font-size: tokens.$font-size-small;
+  font-weight: tokens.$font-weight-medium;
+  background: var(--signal-warning-surface);
+  color: var(--signal-warning);
+
+  &.auto {
+    background: var(--signal-success-surface);
+    color: var(--signal-success);
+  }
+}

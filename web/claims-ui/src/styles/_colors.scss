@@ -31,3 +31,33 @@ $dark: (
 @function pair($name) {
   @return light-dark(map.get($light, $name), map.get($dark, $name));
 }
+
+// ----- Signal colours -----
+// The spec names these hues for a few places: green and amber for the in-force badge and the
+// authority indicator (s.11.2), amber for pending amounts and green / red for increases and
+// decreases (s.11.3). The shades are ours, muted to fit the calm palette, with a light / dark pair
+// each. They are also used for the snackbar severities (s.11.4).
+$signal-light: (
+  success: #2f6b3a,
+  success-surface: #e3eee2,
+  warning: #8a5a00,
+  warning-surface: #fbeed2,
+  danger: #a3312a,
+  danger-surface: #f8e1de,
+);
+
+$signal-dark: (
+  success: #9fd0a3,
+  success-surface: #233a26,
+  warning: #f0c36b,
+  warning-surface: #3d311a,
+  danger: #f2a39b,
+  danger-surface: #452522,
+);
+
+// Emits --signal-<name> custom properties, so components can use var(--signal-warning).
+@mixin signal-color-properties {
+  @each $name, $light-value in $signal-light {
+    --signal-#{$name}: light-dark(#{$light-value}, #{map.get($signal-dark, $name)});
+  }
+}

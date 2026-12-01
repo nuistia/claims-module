@@ -1,0 +1,46 @@
+<h2 mat-dialog-title>{{ data.title }}</h2>
+
+<mat-dialog-content>
+  <p class="message">{{ data.message }}</p>
+
+  @if (data.details?.length) {
+    <ul class="details">
+      @for (detail of data.details; track $index) {
+        <li>{{ detail }}</li>
+      }
+    </ul>
+  }
+
+  @if (data.reason; as reasonField) {
+    <mat-form-field class="reason" appearance="outline">
+      <mat-label>{{ reasonField.label }}</mat-label>
+      <textarea
+        matInput
+        [formControl]="reason"
+        [maxlength]="reasonField.maxLength"
+        [required]="reasonField.required"
+        cdkFocusInitial
+      ></textarea>
+      <mat-hint align="end">{{ reason.value.length }} / {{ reasonField.maxLength }}</mat-hint>
+      @if (reason.hasError('required')) {
+        <mat-error>{{ reasonField.label }} is required.</mat-error>
+      }
+      @if (reason.hasError('maxlength')) {
+        <mat-error>Use at most {{ reasonField.maxLength }} characters.</mat-error>
+      }
+    </mat-form-field>
+  }
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button type="button" mat-dialog-close>{{ cancelLabel }}</button>
+  <button
+    mat-flat-button
+    type="button"
+    [class.destructive]="data.destructive"
+    [disabled]="reason.invalid"
+    (click)="confirm()"
+  >
+    {{ data.confirmLabel }}
+  </button>
+</mat-dialog-actions>

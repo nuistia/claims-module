@@ -1,0 +1,3 @@
+@if (authority(); as level) {
+  <span class="indicator" [class.auto]="level === 'None'">{{ label() }}</span>
+}

@@ -1,0 +1,27 @@
+@let current = auth.user();
+<button
+  mat-button
+  type="button"
+  class="user-button"
+  [matMenuTriggerFor]="users"
+  [disabled]="auth.signingIn()"
+  aria-label="Switch user"
+>
+  @if (auth.signingIn()) {
+    <mat-spinner [diameter]="spinnerDiameter" />
+  } @else {
+    <mat-icon>account_circle</mat-icon>
+  }
+  <span class="name">{{ current.displayName }}</span>
+  <span class="role">{{ current.role }}</span>
+</button>
+
+<mat-menu #users="matMenu" xPosition="before">
+  @for (user of auth.users; track user.userName) {
+    <button mat-menu-item type="button" (click)="switchTo(user)">
+      <mat-icon>{{ user.userName === current.userName ? 'check' : '' }}</mat-icon>
+      <span>{{ user.displayName }}</span>
+      <span class="role">{{ user.role }}</span>
+    </button>
+  }
+</mat-menu>
