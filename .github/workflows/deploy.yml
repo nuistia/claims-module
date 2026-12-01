@@ -94,6 +94,9 @@ jobs:
       # "Active Directory Default" signs in with the Azure CLI session from the sign-in step: the deploy
       # identity is the server's Entra admin, so no SQL password exists.
       ConnectionStrings__ClaimsDb: Server=tcp:${{ needs.infrastructure.outputs.sqlServerFqdn }},1433;Database=${{ needs.infrastructure.outputs.sqlDatabaseName }};Authentication=Active Directory Default;Encrypt=True;Connect Timeout=120
+      # Limits "Active Directory Default" to the Azure CLI session. Otherwise it tries managed identity
+      # first, and a runner whose metadata endpoint answers "Unauthorized" fails the sign-in outright.
+      AZURE_TOKEN_CREDENTIALS: AzureCliCredential
 
     steps:
       - name: Check out
