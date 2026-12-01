@@ -289,7 +289,6 @@ jobs:
           action: upload
           app_location: web/claims-ui/dist/claims-ui/browser
           skip_app_build: true
-          skip_api_build: true
 
   summary:
     name: URLs

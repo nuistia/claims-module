@@ -8,8 +8,8 @@ A vertical slice of an insurance Claims Management system, built as a technical 
 
 | | Link |
 | --- | --- |
-| Frontend (Azure) | _TBD_ |
-| API + Swagger (Azure) | _TBD_ |
+| Frontend (Azure) | https://green-ground-0056a810f.6.azurestaticapps.net |
+| API + Swagger (Azure) | https://app-claimsmodule-api-ihol6m.azurewebsites.net (Swagger at `/swagger`) |
 | Architecture | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | AI workflow report | _TBD (AI-WORKFLOW.md)_ |
 
