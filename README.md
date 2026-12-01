@@ -4,12 +4,11 @@ A vertical slice of an insurance Claims Management system, built as a technical 
 
 **Stack:** .NET 9 · ASP.NET Core Web API · MediatR · EF Core 9 · FluentValidation · AutoMapper · Hangfire · SQL Server · Azure Blob Storage · Angular · Angular Material · Azure.
 
-> **Status:** work in progress. Parts marked _TBD_ are filled in as the features are built. Design details are in [ARCHITECTURE.md](ARCHITECTURE.md).
-
 | | Link |
 | --- | --- |
 | Frontend (Azure) | https://green-ground-0056a810f.6.azurestaticapps.net |
 | API + Swagger (Azure) | https://app-claimsmodule-api-ihol6m.azurewebsites.net (Swagger at `/swagger`) |
+| Test users | `handler`, `supervisor`, `manager`: pick one from the menu in the header, no password |
 | Architecture | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | AI workflow report | _TBD (AI-WORKFLOW.md)_ |
 
@@ -53,7 +52,7 @@ A vertical slice of an insurance Claims Management system, built as a technical 
 6. Apply migrations and seed data (see [Database migrations](#4-database-migrations-and-seed-data)).
 7. Run the API: `dotnet run --project src/ClaimsModule.API`. Swagger opens at http://localhost:5080/swagger. Get a token from `POST /api/auth/token` with `{ "userName": "handler" }` (or `supervisor`, `manager`) and paste it into Swagger's **Authorize** button.
 8. Run the frontend: `cd web/claims-ui`, then `npm install` and `npm start`. It opens at http://localhost:4200 and passes `/api` calls to the API on port 5080, so start the API first.
-9. _TBD:_ sign in with one of the test users (see [Application walkthrough](#6-application-walkthrough)).
+9. Open the app and pick a test user from the menu in the header (see [Application walkthrough](#6-application-walkthrough)); there are no passwords.
 
 ### Build and run the tests
 
@@ -73,7 +72,12 @@ npm run build         # production build into dist/claims-ui
 
 The integration tests need Docker running: they start their own throwaway SQL Server 2022 container, so they don't touch your local database. To run only the tests that need no Docker, run the Domain, Persistence and Application test projects one by one (`dotnet test tests/ClaimsModule.Domain.Tests` and so on).
 
-Tests live in `tests/`. `ClaimsModule.Domain.Tests` covers the domain rules and value objects; `ClaimsModule.Persistence.Tests` checks the EF Core model (table and column conventions, seed data, migrations up to date); `ClaimsModule.Application.Tests` covers the request pipeline (validation, logging), the handlers and the audit entries written for domain events; `ClaimsModule.IntegrationTests` calls the API over HTTP against a real SQL Server with the real migrations applied (sign-in, error responses, correlation ids, claim intake and later changes, the claim lifecycle, reserves and their approval, the claims list, detail and audit log, reference data, Idempotency-Key repeats (including parallel ones), and the background jobs: GL posting, its failure and retry, recovery, SLA monitoring and the job dashboard).
+Tests live in `tests/`:
+
+- `ClaimsModule.Domain.Tests`: the domain rules and value objects, with boundary values.
+- `ClaimsModule.Persistence.Tests`: the EF Core model (conventions, seed data, migrations up to date); no database needed.
+- `ClaimsModule.Application.Tests`: the request pipeline, validators, audit entries and GL posting logic.
+- `ClaimsModule.IntegrationTests`: the API over HTTP against a real SQL Server with the real migrations, including the lifecycle, reserves and approvals, idempotent repeats and the background jobs.
 
 GitHub Actions runs the same build (with warnings treated as errors), all four test projects and the Angular app's checks on every pull request and every push to `dev` and `main` (`.github/workflows/ci.yml`).
 
@@ -136,9 +140,21 @@ The API reaches the database and Blob storage through its managed identity, so n
 
 ## 6. Application walkthrough
 
-Available in the API today (try them from Swagger): `POST /api/claims` logs a new claim with its parties and risk objects and returns its claim number; `GET /api/claims` lists claims with filters (status, loss date range, handler, cause of loss, policy, search by claim number or client name) and paging; `GET /api/claims/{id}` returns the full claim and `GET /api/claims/{id}/audit` its whole audit log, newest first, page by page; after intake, parties can be added and removed (`/api/claims/{id}/parties`), a policy linked (`PUT /api/claims/{id}/policy`), notes edited (`PUT /api/claims/{id}/notes`, up to 4000 characters), validation warnings acknowledged and critical issues waived with a reason (`/api/claims/{id}/validation-issues/{issueId}/acknowledge` and `/waive`), and the intake checks run again (`POST /api/claims/{id}/validate`); `POST /api/claims/intake-check` takes the same body as `POST /api/claims` and returns the validation issues the claim would get, without saving anything; `PUT /api/claims/{id}/status` moves a claim through its lifecycle (open, investigate, pending payment, close, withdraw, and reopen for supervisors), checking the closing conditions and locking closed and withdrawn claims against edits; reserves are set at intake (optional `initialReserve`) or with `POST /api/claims/{id}/reserves` (Add, Adjust or Reverse) and `PUT /api/claims/{id}/reserves/{reserveId}` (adjust), approved, rejected or retracted with `POST /api/claims/{id}/reserves/{txnId}/approve`, `/reject` and `/retract`, and read with `GET /api/claims/{id}/reserves`; every approved reserve change is posted to a simulated general ledger by a background job (the journal entry appears in the claim's audit log, and the transaction's posting status moves from `Pending` to `Posted`), retried automatically, and, if it still fails, retried by hand with `POST /api/claims/{id}/reserves/{txnId}/retry-posting`; every 15 minutes a job records Draft and Open claims not updated for 48 hours in the audit log (at most once a day per claim); a Manager sees the job dashboard at `/hangfire` (open `/hangfire?access_token=<token>` once in the browser); up to $10,000 is approved at once, a Supervisor approves up to $100,000 and a Manager above that, nobody approves their own, and a claim above $10,000,000 needs a Manager's `PUT /api/claims/{id}/reserve-limit-override`; documents are uploaded with `POST /api/claims/{id}/documents` (multipart: `file`, `documentType`, optional `notes`; up to 50 MB of PDF, JPEG, PNG, DOCX, XLSX, TXT or CSV, checked by content, not only by name) and listed with `GET /api/claims/{id}/documents`, each with a download link that works for one hour (a fresh one from `GET /api/claims/{id}/documents/{documentId}/download-url`); in Azure the files live in Blob storage and the link goes straight there, locally they are saved under `src/ClaimsModule.API/uploads`; `GET /api/reference/cause-of-loss-codes`, `GET /api/reference/claim-statuses`, `GET /api/reference/reserve-authority` (the approval limits), `GET /api/policies/search?q=` and `GET /api/policies/{id}/coverage` serve the lookup data. Enum values travel as names, for example `"Draft"` or `"Claimant"`. Every write request may carry an `Idempotency-Key` header (for example a new UUID per action): sending the same request again with the same key returns the first response instead of doing the work twice (the response then has `Idempotent-Replayed: true`); while the first is still running the repeat gets 409, and reusing a key for a different request gets 422.
+The API (try it from Swagger; each write endpoint also takes an optional `Idempotency-Key` header, so repeating a request with the same key returns the first response):
 
-In the frontend today: the **claims dashboard**, a paginated list with colour-coded status badges, filters for status, loss date range, handler name and cause of loss (kept in the address, so a refresh or a shared link shows the same list), a page size selector with the total count, an "SLA breached" marker, and a Log New Claim button. Clicking a row opens the claim.
+| Area | What it does | Main routes |
+| --- | --- | --- |
+| Claims | Log a claim (parties, risk objects, optional initial reserve) and get its claim number; check the intake without saving; list with filters and paging; read the full claim | `POST /api/claims`, `POST /api/claims/intake-check`, `GET /api/claims`, `GET /api/claims/{id}` |
+| Changes after intake | Add or remove parties, link a policy, edit notes (up to 4000 characters), acknowledge a warning or waive a critical issue with a reason, run the checks again | `/api/claims/{id}/parties`, `/policy`, `/notes`, `/validation-issues/{issueId}/acknowledge` and `/waive`, `/validate` |
+| Status | Move a claim through its lifecycle (open, investigate, pending payment, close, withdraw, reopen for a Supervisor); closing checks its conditions, and closed or withdrawn claims are locked | `PUT /api/claims/{id}/status` |
+| Reserves | Add, adjust or reverse a reserve; approve, reject or retract a pending one; read balances and history; a Manager can lift the $10,000,000 claim limit; retry a failed ledger posting | `/api/claims/{id}/reserves`, `/reserves/{txnId}/approve`, `/reject`, `/retract`, `/retry-posting`, `PUT /reserve-limit-override` |
+| Documents | Upload (up to 50 MB; PDF, JPEG, PNG, DOCX, XLSX, TXT or CSV, checked by content); list with one-hour download links | `/api/claims/{id}/documents`, `/documents/{documentId}/download-url` |
+| Audit | The claim's audit log, newest first, page by page | `GET /api/claims/{id}/audit` |
+| Reference data | Cause of loss codes, claim statuses with their next statuses, reserve limits, policy search and coverage | `/api/reference/...`, `/api/policies/search`, `/api/policies/{id}/coverage` |
+
+Approval limits: up to $10,000 is approved at once, a Supervisor approves up to $100,000, a Manager above that, and nobody approves their own reserve. Every approved reserve change is posted to a simulated general ledger by a background job (retried automatically); every 15 minutes another job records Draft and Open claims not updated for 48 hours in the audit log (at most once a day per claim). A Manager sees the job dashboard at `/hangfire` (open `/hangfire?access_token=<token>` once in the browser). Documents go to Blob storage in Azure, with the link pointing straight at it, and to `src/ClaimsModule.API/uploads` locally. Enum values travel as names, for example `"Draft"` or `"Claimant"`.
+
+The frontend opens on the **claims dashboard**, a paginated list with colour-coded status badges, filters for status, loss date range, handler name and cause of loss (kept in the address, so a refresh or a shared link shows the same list), a page size selector with the total count, an "SLA breached" marker, and a Log New Claim button. Clicking a row opens the claim.
 
 The **new claim form** (Log New Claim) has three steps. Step 1: click the policy field to see the policies (or type a number or client name to narrow them) and pick one (a badge shows whether the loss date falls in the policy period), or turn on Unknown Policy; then the loss date and time, a searchable cause of loss, a description of at least 20 characters (with a counter), the location and an optional estimate. Step 2: add parties and damaged items as cards, with a reminder while there is no Claimant or no risk object. Step 3: an optional initial reserve with a live "who must approve" indicator, a summary of everything entered, and Create Claim. If the claim would get validation issues, a dialog lists them first; on success the claim opens with its new number.
 

@@ -15,5 +15,5 @@ internal sealed class HangfireBackgroundJobScheduler : IBackgroundJobScheduler
 
     // Hangfire fills in the PerformContext and the cancellation token when the job runs.
     public string EnqueueGlPosting(GlPostingJobRequest request) =>
-        _client.Enqueue<GlPostingJob>(job => job.ExecuteAsync(request, null, CancellationToken.None));
+        _client.Enqueue<PostGlReserveChangeJob>(job => job.ExecuteAsync(request, null, CancellationToken.None));
 }

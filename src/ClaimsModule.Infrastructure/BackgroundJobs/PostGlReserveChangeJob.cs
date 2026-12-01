@@ -9,14 +9,15 @@ using Microsoft.Extensions.Logging;
 namespace ClaimsModule.Infrastructure.BackgroundJobs;
 
 /// <summary>
-/// The GL posting simulation job (spec 12.1). Fire-and-forget, queued after an approval commits. The work is the
+/// The GL posting simulation job, named after spec 12.1's <c>PostGLReserveChangeJob</c> (with the code's <c>Gl</c>
+/// casing, decisions.md B28). Fire-and-forget, queued after an approval commits. The work is the
 /// <see cref="PostGlReserveChangeCommand"/>, which is re-entrant, so running the job twice posts once (BR-R-06).
 /// </summary>
 /// <remarks>
 /// An exception makes Hangfire retry the job. After the last attempt the job is Failed, and
 /// <see cref="GlPostingFailureFilter"/> records the failure on the transaction.
 /// </remarks>
-public sealed partial class GlPostingJob
+public sealed partial class PostGlReserveChangeJob
 {
     /// <summary>Hangfire's default retry policy, as spec 12.1 asks: 10 attempts with growing delays.</summary>
     public const int RetryAttempts = 10;
@@ -24,10 +25,10 @@ public sealed partial class GlPostingJob
     private readonly ISender _sender;
     private readonly BackgroundJobScope _jobScope;
     private readonly CorrelationContext _correlationContext;
-    private readonly ILogger<GlPostingJob> _logger;
+    private readonly ILogger<PostGlReserveChangeJob> _logger;
 
-    public GlPostingJob(
-        ISender sender, BackgroundJobScope jobScope, CorrelationContext correlationContext, ILogger<GlPostingJob> logger)
+    public PostGlReserveChangeJob(
+        ISender sender, BackgroundJobScope jobScope, CorrelationContext correlationContext, ILogger<PostGlReserveChangeJob> logger)
     {
         _sender = sender;
         _jobScope = jobScope;

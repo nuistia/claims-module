@@ -1,6 +1,6 @@
 # ClaimsModule Architecture
 
-> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is built: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries and audit log, claim maintenance, the status workflow, the reserve workflow and its endpoints, the Hangfire jobs (GL posting with retries and recovery, SLA monitoring), claim documents (upload, list, 1-hour download links on Azure Blob or local storage) and the Idempotency-Key header. Phase 4 (frontend) has started: the Angular app shell (themes, layout, lazy routes), its CI checks and the core layer (typed API services, mock auth with a role switcher, interceptors, error snackbars and the shared pieces) are in place, and the claims dashboard, the FNOL intake form and the claim detail with all five tabs are built.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
+> **Status:** all phases are built and deployed: Domain, Persistence, the backend (MediatR pipeline, reserve workflow, Hangfire jobs, documents, Idempotency-Key), the Angular app (dashboard, FNOL form, claim detail with five tabs) and the Azure deployment. Every decision is logged in [`docs/decisions.md`](docs/decisions.md).
 
 ClaimsModule is a standalone vertical slice of an insurance Claims Management system. It covers First Notice of Loss (FNOL) intake, the claim lifecycle, reserve management with authority-based approval, simulated general-ledger (GL) posting, document storage and an immutable audit log.
 
@@ -127,7 +127,7 @@ classDiagram
 | **Claim** | LossEvent (1:1), ClaimParties, ClaimRiskObjects, ClaimValidationIssues | Status transitions depend on parties and validation issues, so they must be checked together. |
 | **ReserveComponent** | ReserveTransactions (table `ReserveHistory`) | One per component type per claim. The change sequence and balance must stay consistent, and they change far more often than the claim itself. |
 | **ClaimDocument** | — | No rule ties a document to other claim data. Uploads shouldn't lock or load the claim. |
-| **ClaimAuditLogEntry** | — | Append-only, written only through `IAuditLogService`. |
+| **ClaimAuditLogEntry** | — | Append-only, written only through `IAuditLogService`; a trigger rejects UPDATE and DELETE (T5), and in Azure the API's database user has no such permission (T9). |
 | **Policy, CauseOfLossCode, ClaimStatusTransition, AppUser** | — | Seeded reference data, read-only in this module. |
 
 **One rule spans aggregates.** BR-R-05 caps the total approved reserves on a claim at $10M, and that total spans all ReserveComponents. Two approvals on different components could each pass the check at the same moment. To prevent that, every reserve change (submit, approve, reject, retract) also **touches the Claim** through `Claim.RecordReserveChange()`, which raises its `ReserveVersion` and so changes its `RowVer`. Concurrent reserve changes on the same claim then conflict, and one of them gets a 409. The same touch stops a claim from being closed while a reserve is being submitted (CC-01; decisions.md T1). This is cheaper than locking and easy to explain.
@@ -342,7 +342,7 @@ sequenceDiagram
     participant API
     participant RC as ReserveComponent
     participant Q as Hangfire
-    participant J as PostGLReserveChangeJob
+    participant J as PostGlReserveChangeJob
     U->>API: POST /claims/{id}/reserves
     API->>RC: Submit(amount, type, reason, user)
     alt |amount| ≤ 10k
@@ -365,7 +365,7 @@ sequenceDiagram
 
 - **Event-sourced balance.** Reserve transactions are inserted, never updated in amount. `ReserveComponent.CurrentAmount` is a cached projection, recalculated as the sum of AutoApproved and Approved transactions whenever one is approved. `PreviousBalance` and `NewBalance` are set at approval time, because other transactions may have been approved since submission.
 - **Change sequence.** `ReserveComponent.NextChangeSequence` is incremented inside the aggregate. Its `RowVer` plus the unique index `(ReserveComponentId, ChangeSequence)` guarantee no duplicates under concurrent submissions.
-- **Idempotent GL job** (`GlPostingJob` → `PostGlReserveChangeCommand`, BR-R-06). The job's first write is a **conditional update** that only moves a `Pending` transaction to `Posted` (with `PostingJobId` and `PostedAt`); the `GL_POSTING_SIMULATED` entry is added in the same transaction only when that update changed a row. If two runs race, only one updates the row; the other changes nothing and writes nothing. Spec 12.1 says "check whether the key is already Posted, then write"; checking first and writing later would leave a race window, and this avoids it (decisions.md A6). Requiring `Pending` (not just "not Posted") also means a transaction still waiting for approval can never be posted.
+- **Idempotent GL job** (`PostGlReserveChangeJob` → `PostGlReserveChangeCommand`, BR-R-06). The job's first write is a **conditional update** that only moves a `Pending` transaction to `Posted` (with `PostingJobId` and `PostedAt`); the `GL_POSTING_SIMULATED` entry is added in the same transaction only when that update changed a row. If two runs race, only one updates the row; the other changes nothing and writes nothing. Spec 12.1 says "check whether the key is already Posted, then write"; checking first and writing later would leave a race window, and this avoids it (decisions.md A6). Requiring `Pending` (not just "not Posted") also means a transaction still waiting for approval can never be posted.
 - **Job input.** The spec's `ReserveHistoryId`, `ClaimId` and `IdempotencyKey`, plus the tenant and the approving request's correlation id (`GlPostingJobRequest`), because a job has no signed-in user (4.11).
 - **Simulated journal** (spec 6.5): an increase is `DR Change in Outstanding Reserves / CR Outstanding Loss Reserves`; a decrease is the opposite entry, always with a positive amount (decisions.md B24). The description reads like the spec's ("…, Amount = 4,000.00 USD."), and `NewValue` holds the key, the job id and both accounts.
 - **Failure handling** (spec 12.1). `[AutomaticRetry(Attempts = 10)]`, Hangfire's default policy as the spec asks, with growing delays (about 7 hours in total). When the last attempt fails, the job lands in Failed, and `GlPostingFailureFilter` (an `IApplyStateFilter`) queues a `GlPostingFailureJob`. That job does the same kind of conditional update, from `Pending` to `Failed`, and writes `GL_POSTING_FAILED` with the reason. The filter only queues a job, because Hangfire calls it inside its own state change; the write then runs, and is retried, like any job (decisions.md B23).
@@ -482,7 +482,7 @@ sequenceDiagram
 ### 4.11 Background jobs (Hangfire)
 
 - **Where they run.** Hangfire's server runs inside the API process (`AddHangfireServer`, 2 workers by default, `Hangfire:WorkerCount`). Jobs are stored in the application database, in Hangfire's `HangFire` schema, through `Microsoft.Data.SqlClient` like EF Core, so the managed-identity connection string works in Azure (decisions.md T8).
-- **Which jobs.** `GlPostingJob` (fire-and-forget, queued after commit), `GlPostingFailureJob` (queued by the failure filter), and two recurring jobs registered at start-up: `SlaMonitoringJob` (`*/15 * * * *`) and `GlPostingRecoveryJob` (`*/10 * * * *`). Cron times are UTC.
+- **Which jobs.** `PostGlReserveChangeJob` (fire-and-forget, queued after commit), `GlPostingFailureJob` (queued by the failure filter), and two recurring jobs registered at start-up: `SlaMonitoringJob` (`*/15 * * * *`) and `GlPostingRecoveryJob` (`*/10 * * * *`). Cron times are UTC.
 - **Thin job classes.** Each job sets its context and sends one MediatR command (or runs one scan), so the logic is tested like any handler and goes through the same pipeline, Unit of Work and audit log service.
 - **Tenant and user in a job** (decisions.md B23). A job has no JWT. It enters its organisation in the scoped `BackgroundJobScope`, which `CurrentUser` falls back to, so the tenant filter and new rows use it; the user is null, so audit entries and modified columns show system work. The correlation id comes from the job's arguments (the approving request) or is new for the run.
 - **Cross-tenant scans.** The recurring jobs read across organisations through `IJobScanReader` (Persistence `JobScanReader`), which skips the tenant filter on purpose and checks soft delete itself. Nothing else uses it. Their writes then happen per organisation, with the filter on.
@@ -598,7 +598,7 @@ web/claims-ui/
 
 ---
 
-## 7. Azure architecture _(Phase 5)_
+## 7. Azure architecture
 
 ```mermaid
 flowchart LR
@@ -618,7 +618,7 @@ Everything except the database stays inside Azure's free tiers (the author's acc
 - **No Key Vault** (decisions.md Z5): the API's system-assigned managed identity reaches SQL (Entra authentication) and Blob storage (Storage Blob Data Contributor, also used for user-delegation SAS). The JWT signing key is a GitHub environment secret, written to an App Service application setting by the deploy workflow.
 - **Deployment** (decisions.md Z6, Z7): Bicep templates and manually triggered GitHub Actions workflows. GitHub signs in through OpenID Connect to an Entra app registration whose roles cover `rg-claimsmodule` only, so no Azure password is stored in GitHub.
 - **Templates** (`infra/`): `main.bicep` wires four modules (`sql`, which only references the hand-made server and keeps its firewall rule, `storage`, `static-web-app`, `app-service`) and assigns Storage Blob Data Contributor to the API's managed identity. Globally unique names get a 6-character suffix from `uniqueString(resourceGroup().id, location)`, so every deploy to the same group and region gives the same names; the region is included because Azure keeps a deleted name tied to its old region for a while. The deploy identity is the SQL server's only Entra admin, set when the server was created, which lets the workflow run the migrations and create the API's database user (Z8, Z13). The JWT signing key is a secure parameter, because a deployment replaces the whole app-settings list (Z9). The resources run in Sweden Central, because Germany West Central and North Europe refused new SQL servers for this subscription; the Static Web App sits in East US 2, because West Europe isn't accepting new ones (Z10). Shared-key access to storage is off (Z11).
-- **Deploy workflow** (`.github/workflows/deploy.yml`, Z12, Z15), started by every push to `main` (a release) or by hand. Job 1 previews the Bicep changes (what-if) and deploys them. Job 2 builds an EF Core migration bundle, lets the runner's IP through the SQL firewall for that job only, applies the migrations with the deploy identity's Entra sign-in, and creates the API's database user from its managed identity (by SID, so the server needs no directory read permission). Job 3 publishes the API to App Service. Job 4 builds the Angular app, writes `config.json` with the API address from the Bicep output (one build serves every environment, F10), reads the Static Web App's deployment token with the deploy identity (`az staticwebapp secrets list`, masked in the log, so no extra secret is stored) and uploads the built folder with `Azure/static-web-apps-deploy` (`skip_app_build`, so the build is the one `npm run build` makes). A last job prints both URLs. The site's `staticwebapp.config.json` (in `public/`) rewrites unknown paths to `index.html`, because the lazy client-side routes don't exist as files, and serves `config.json` and `index.html` with `no-cache`, so a new deployment shows at once (Z14). Every step can be repeated safely.
+- **Deploy workflow** (`.github/workflows/deploy.yml`, Z12, Z15), started by every push to `main` (a release) or by hand. Job 1 previews the Bicep changes (what-if) and deploys them. Job 2 builds an EF Core migration bundle, lets the runner's IP through the SQL firewall for that job only, applies the migrations with the deploy identity's Entra sign-in, and creates the API's database user from its managed identity (by SID, so the server needs no directory read permission); that user is denied UPDATE and DELETE on `ClaimAuditLog`, so the append-only rule holds at the permission level too (spec 14.2, T9). Job 3 publishes the API to App Service. Job 4 builds the Angular app, writes `config.json` with the API address from the Bicep output (one build serves every environment, F10), reads the Static Web App's deployment token with the deploy identity (`az staticwebapp secrets list`, masked in the log, so no extra secret is stored) and uploads the built folder with `Azure/static-web-apps-deploy` (`skip_app_build`, so the build is the one `npm run build` makes). A last job prints both URLs. The site's `staticwebapp.config.json` (in `public/`) rewrites unknown paths to `index.html`, because the lazy client-side routes don't exist as files, and serves `config.json` and `index.html` with `no-cache`, so a new deployment shows at once (Z14). Every step can be repeated safely.
 
 ---
 
@@ -651,24 +651,26 @@ Everything except the database stays inside Azure's free tiers (the author's acc
 | BR-C-06 meaning | Draft can't go directly to Closed | No policy → warning, reserves blocked | Both are enforced (the state machine already covers the first) |
 | Claim with Critical issues | Create fails on invalid data | "Critical: claim stays in Draft" | Field-level rules (future loss date, short description, bad code) → **422, nothing saved**. State-level rules (no claimant) → saved as a Critical **issue** that blocks Open until it is resolved or waived. |
 | Document path | — | `{organisationId}/{claimId}/{sanitisedFilename}` (spec 13, BR-D-01) | **Spec, with the document id before the name**, so equal file names don't overwrite each other (decisions.md B25) |
+| GL job name | `PostGLReserveChangeJob` (spec 12.1) | — | The class is `PostGlReserveChangeJob`: the spec's name with the `Gl` casing used everywhere else in the code (decisions.md B28) |
+| Audit log permissions | — | "No UPDATE or DELETE permissions granted in the application" (spec 14.2) | A trigger rejects both everywhere (T5), and in Azure the API's database user is also denied them (T9) |
 | Tenant column name | `OrganizationEntityId` | `OrganisationId` | **Assessment:** `OrganizationEntityId` (author's choice: matches the FRS convention named in the assessment; the only exception to the rule) |
 
 ---
 
-## 10. Open questions
+## 10. Resolved readings
 
-_Resolved:_ the spec wins conflicts (section 9). The one exception is the tenant column, named `OrganizationEntityId` by the author's choice.
+No question is open. The spec wins conflicts between the documents (section 9); the one exception is the tenant column, named `OrganizationEntityId` by the author's choice. Four readings of ambiguous rules were agreed on 2026-11-22; the full reasoning is in [`docs/decisions.md`](docs/decisions.md), and the first and fourth have test scenarios in [section 11](#11-checks-to-verify-with-tests).
 
-1. **Reserve decreases (Adjust with a negative amount): approved 2026-11-22. ⚠ Must be tested, see [section 11](#11-checks-to-verify-with-tests).** BR-R-01 says amount > 0, but an Adjust has to be able to lower a reserve. Decision: Add must be > 0; Adjust may be negative as long as the balance stays ≥ 0 (except SubrogationRecoverable); authority is checked on the absolute amount.
-2. **$10M total (BR-R-05): approved 2026-11-22.** Decision: gross total of positive components; SubrogationRecoverable doesn't reduce it.
-3. **Who may perform status transitions: approved 2026-11-22.** The spec's role table says supervisors "manage claim status transitions", but the transition table has handlers doing most of them. Decision: handlers can do every transition except Reopen (Supervisor+). Stored in the `ClaimStatusTransitions.RequiredRole` seed data and documented in 4.3.
-4. **Initial reserve with an unknown policy at FNOL: approved 2026-11-22. ⚠ Must be checked, see [section 11](#11-checks-to-verify-with-tests).** Decision, following spec 11.2: the **Create Claim** button stays disabled until steps 1 and 2 are valid. When "Unknown Policy" is on, the Initial Reserve section on step 3 is **disabled** (not removed), with a short note: "Link a policy to add a reserve." The API also rejects an initial reserve without a policy with 422 (BR-C-06), so the rule holds even if the UI is bypassed.
+1. **Reserve decreases** (B5): Add must be > 0; Adjust may be negative while the balance stays ≥ 0 (except SubrogationRecoverable); authority is checked on the absolute amount.
+2. **$10M total** (B6, B18): the gross total of positive components; SubrogationRecoverable doesn't reduce it.
+3. **Who may change status** (B7): handlers can do every transition except Reopen, which needs a Supervisor. The roles are stored in the `ClaimStatusTransitions.RequiredRole` seed data (4.3).
+4. **Initial reserve with an unknown policy** (B8): with "Unknown Policy" on, the Initial Reserve section on step 3 is disabled with the note "Link a policy to add a reserve."; the API also rejects it with 422 (BR-C-06).
 
 ---
 
 ## 11. Checks to verify with tests
 
-Decisions that rest on our reading of an ambiguous rule. Each one must be covered by automated tests (Phase 3), and confirmed again in the Phase 5 review.
+Decisions that rest on our reading of an ambiguous rule. Each one is covered by automated tests.
 
 ### 11.1 Reserve decreases (section 10, item 1)
 
@@ -692,5 +694,4 @@ Decisions that rest on our reading of an ambiguous rule. Each one must be covere
 | 3 | "Unknown Policy" on | Initial Reserve section visible but disabled, with the note "Link a policy to add a reserve." |
 | 4 | Policy selected after toggling Unknown Policy off | Initial Reserve section enabled again |
 | 5 | `POST /api/claims` with an initial reserve and no policy (UI bypassed) | 422, nothing saved |
-| 6 | Review the note's wording and placement in the real UI (Phase 4) | Agreed with the author |
 

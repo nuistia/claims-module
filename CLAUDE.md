@@ -131,25 +131,36 @@ Rules:
 
 ## Commands
 
+### Build and test
+
 - Build: `dotnet build ClaimsModule.sln` (must give 0 warnings; CI treats warnings as errors)
-- CI: `.github/workflows/ci.yml` runs restore, a Release build with warnings as errors, and the Domain, Persistence, Application and Integration tests on every pull request and push to `dev` and `main`; a second job runs the Angular app's format check, lint, unit tests and build. A new test project must be added to the workflow.
-- Domain tests: `dotnet test tests/ClaimsModule.Domain.Tests`
-- Persistence model tests (no database needed): `dotnet test tests/ClaimsModule.Persistence.Tests`
-- Application tests (pipeline behaviours, audit handlers, validators, AutoMapper configuration, GL posting enqueue and journal, document file-type and file-name rules): `dotnet test tests/ClaimsModule.Application.Tests`
-- Integration tests (API over HTTP against a throwaway SQL Server container, needs Docker running; the Hangfire server is off there, and tests run the jobs themselves; uploads use the local storage provider in a temporary folder; it also holds plain unit tests of API classes such as the Idempotency-Key rules): `dotnet test tests/ClaimsModule.IntegrationTests`
-- All tests: `dotnet test ClaimsModule.sln`
-- AutoMapper licence key (optional, only a warning without it): `dotnet user-secrets set "AutoMapper:LicenseKey" "<key>" --project src/ClaimsModule.API`
-- JWT signing key for local runs: `dotnet user-secrets set "Jwt:SigningKey" "<at least 32 characters>" --project src/ClaimsModule.API`
-- Run the API: `dotnet run --project src/ClaimsModule.API` (Swagger at http://localhost:5080/swagger; apply the migrations first, because Hangfire creates its `HangFire` schema on first use)
-- Hangfire dashboard: http://localhost:5080/hangfire, Managers only; open `/hangfire?access_token=<manager token>` once (the token from `POST /api/auth/token`)
+- All tests: `dotnet test ClaimsModule.sln` (needs Docker, because the integration tests start SQL Server)
+- One project: `dotnet test tests/ClaimsModule.<Domain|Persistence|Application>.Tests` (no Docker needed) or `tests/ClaimsModule.IntegrationTests` (the API over HTTP against a throwaway SQL Server container; the Hangfire server is off there and tests run the jobs themselves; uploads use the local provider in a temporary folder; it also holds plain unit tests of API classes such as the Idempotency-Key rules)
+- CI: `.github/workflows/ci.yml` runs restore, a Release build with warnings as errors and the four test projects on every pull request and push to `dev` and `main`; a second job runs the Angular app's format check, lint, unit tests and build. A new test project must be added to the workflow.
+- Frontend checks (from `web/claims-ui`): `npm run lint`, `npm run format:check` (`npm run format` fixes), `npm run test:ci` (Vitest, one run), `npm run build`
+
+### Run locally
+
 - Local database: `docker compose up -d` (SQL Server 2022 on port 1433; sa password in the git-ignored `.env`, template in `.env.example`)
 - Connection string: `dotnet user-secrets set "ConnectionStrings:ClaimsDb" "<connection string>" --project src/ClaimsModule.API` (the design-time factory reads the same secrets; the `ConnectionStrings__ClaimsDb` environment variable overrides them)
+- JWT signing key: `dotnet user-secrets set "Jwt:SigningKey" "<at least 32 characters>" --project src/ClaimsModule.API`
+- AutoMapper licence key (optional, only a warning without it): `dotnet user-secrets set "AutoMapper:LicenseKey" "<key>" --project src/ClaimsModule.API`
+- Run the API: `dotnet run --project src/ClaimsModule.API` (Swagger at http://localhost:5080/swagger; apply the migrations first, because Hangfire creates its `HangFire` schema on first use)
+- Hangfire dashboard: http://localhost:5080/hangfire, Managers only; open `/hangfire?access_token=<manager token>` once (the token from `POST /api/auth/token`)
+- Run the frontend (from `web/claims-ui`, Node 22.22.3+, 24.15+ or 26+): `npm install`, then `npm start` (ng serve at http://localhost:4200; `/api` is proxied to http://localhost:5080, so run the API too)
+
+### Database
+
 - EF tool: `dotnet tool restore` (pinned in `.config/dotnet-tools.json`)
 - Add a migration: `dotnet ef migrations add <Name> -p src/ClaimsModule.Persistence -s src/ClaimsModule.API -o Migrations`
-- Apply migrations: `dotnet ef database update -p src/ClaimsModule.Persistence -s src/ClaimsModule.API` (connection string from user secrets or `ConnectionStrings__ClaimsDb`)
-- Bicep check: `az bicep lint --file infra/main.bicep` and `az bicep build-params --file infra/main.bicepparam` (the second needs a `JWT_SIGNING_KEY` environment variable of at least 32 characters; any value works for a local check)
+- Apply migrations: `dotnet ef database update -p src/ClaimsModule.Persistence -s src/ClaimsModule.API`
+- Hand-written SQL must be kept if a migration is ever regenerated: the audit-log trigger in `InitialCreate`, and `READ_COMMITTED_SNAPSHOT` in `EnableReadCommittedSnapshot` (its own migration, because `ALTER DATABASE` can't run in a transaction). The `DENY UPDATE, DELETE` on `ClaimAuditLog` for the API user lives in the deploy workflow (decisions.md T9).
+
+### Azure
+
 - Deploy: runs on every push to `main` (the release PR from `dev`), or by hand with GitHub Actions › Deploy › Run workflow (`.github/workflows/deploy.yml`; needs the `production` environment's variables and the `JWT_SIGNING_KEY` secret, see `docs/azure-setup.md`)
-- Hand-written SQL must be kept if a migration is ever regenerated: the audit-log trigger in `InitialCreate`, and `READ_COMMITTED_SNAPSHOT` in `EnableReadCommittedSnapshot` (its own migration, because `ALTER DATABASE` can't run in a transaction).
-- Frontend (from `web/claims-ui`, Node 22.22.3+, 24.15+ or 26+): `npm install`, then `npm start` (ng serve at http://localhost:4200; `/api` is proxied to http://localhost:5080, so run the API too)
-- Frontend checks: `npm run lint`, `npm run format:check` (`npm run format` fixes), `npm run test:ci` (Vitest, one run), `npm run build`
+- Bicep check: `az bicep lint --file infra/main.bicep` and `az bicep build-params --file infra/main.bicepparam` (the second needs a `JWT_SIGNING_KEY` environment variable of at least 32 characters; any value works for a local check)
+
+### Styling
+
 - New Material palette: change the seeds in `src/styles/_tokens.scss`, then `npx ng generate @angular/material:theme-color --primary-color='<accent>' --neutral-color='<grey>' --neutral-variant-color='<grey>' --directory=src/styles/ --is-scss --force`
