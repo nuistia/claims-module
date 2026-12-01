@@ -202,6 +202,16 @@ export interface NewInitialReserve {
   amount: number;
 }
 
+/**
+ * A validation issue the claim would get at intake: a `POST /api/claims/intake-check` row
+ * (decisions.md F2; not in spec s.10.1). Nothing is saved.
+ */
+export interface IntakeIssue {
+  code: string;
+  severity: ValidationSeverity;
+  message: string;
+}
+
 /** `POST /api/claims/{id}/parties` response. */
 export interface AddedParty {
   partyId: Guid;

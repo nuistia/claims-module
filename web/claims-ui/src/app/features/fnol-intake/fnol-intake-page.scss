@@ -1,0 +1,48 @@
+@use 'tokens';
+
+.form-card {
+  max-width: tokens.$fnol-form-max-width;
+  padding: tokens.$space-s tokens.$space-l tokens.$space-l;
+  border: tokens.$border-width solid var(--mat-sys-outline-variant);
+  border-radius: tokens.$radius-l;
+  background: var(--mat-sys-surface-container-lowest);
+}
+
+// The card is the surface; the stepper's own background would draw a second box inside it.
+mat-stepper {
+  --mat-stepper-container-color: transparent;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: tokens.$space-s;
+  margin-top: tokens.$space-l;
+}
+
+.hint {
+  margin-right: auto;
+  color: var(--signal-warning);
+  font-size: tokens.$font-size-small;
+}
+
+.review {
+  display: block;
+  margin-top: tokens.$space-l;
+}
+
+.spinner {
+  display: inline-block;
+  margin-right: tokens.$space-s;
+  vertical-align: middle;
+}
+
+// Spec s.11.2: API errors also show at the top of the step they belong to.
+.step-errors {
+  margin: 0 0 tokens.$space-m;
+  padding: tokens.$space-s tokens.$space-m tokens.$space-s tokens.$space-l;
+  border-radius: tokens.$radius-m;
+  background: var(--signal-danger-surface);
+  color: var(--signal-danger);
+}

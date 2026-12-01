@@ -1,6 +1,7 @@
 using ClaimsModule.Application.Claims.AcknowledgeValidationIssue;
 using ClaimsModule.Application.Claims.AddParty;
 using ClaimsModule.Application.Claims.ChangeStatus;
+using ClaimsModule.Application.Claims.CheckIntake;
 using ClaimsModule.Application.Claims.CreateClaim;
 using ClaimsModule.Application.Claims.GetClaimAuditLog;
 using ClaimsModule.Application.Claims.GetClaimDetail;
@@ -48,6 +49,17 @@ public sealed class ClaimsController : ApiControllerBase
             ? CreatedAtAction(nameof(GetById), new { id = detail.Value.Id }, detail.Value)
             : ProblemFor(detail);
     }
+
+    /// <summary>
+    /// Dry run of the intake checks on FNOL form data: returns the validation issues the claim would get (no claimant,
+    /// no policy, loss date outside the policy period, no risk objects) and saves nothing. Not in spec 10.1; the form
+    /// uses it to show the warnings before Create Claim (decisions.md F2).
+    /// </summary>
+    [HttpPost("intake-check")]
+    [ProducesResponseType<IReadOnlyList<IntakeIssueDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> CheckIntake(CheckClaimIntakeQuery query, CancellationToken cancellationToken) =>
+        OkOrProblem(await Sender.Send(query, cancellationToken));
 
     /// <summary>One page of claims, newest first, filtered by any of the query parameters.</summary>
     [HttpGet]

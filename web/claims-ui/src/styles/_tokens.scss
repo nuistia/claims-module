@@ -54,3 +54,11 @@ $progress-bar-height: 4px;
 // Rows of the previous page fade while the next page loads.
 $stale-opacity: 0.6;
 $empty-state-padding: 64px;
+
+// ----- FNOL intake form -----
+// The form's width; the stepper and its fields fit comfortably at the 1280px minimum.
+$fnol-form-max-width: 880px;
+// Party and risk object cards wrap into columns of at least this width.
+$fnol-card-min-width: 260px;
+// The label column of the review summary.
+$fnol-review-label-width: 220px;

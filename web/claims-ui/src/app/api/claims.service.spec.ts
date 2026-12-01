@@ -46,6 +46,22 @@ describe('ClaimsService', () => {
     request.flush({});
   });
 
+  it('posts the no-save intake check without an idempotency key (decisions.md F2)', () => {
+    const command = {
+      policyId: null,
+      parties: [],
+      riskObjects: [],
+    } as unknown as CreateClaimCommand;
+
+    service.checkIntake(command).subscribe();
+
+    const request = http.expectOne('/api/claims/intake-check');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.headers.has(HttpHeaders.idempotencyKey)).toBe(false);
+    expect(request.request.body).toBe(command);
+    request.flush([]);
+  });
+
   it('puts the status change on the status route', () => {
     service.changeStatus('c1', { targetStatus: 'Closed', reason: 'Paid' }).subscribe();
 
