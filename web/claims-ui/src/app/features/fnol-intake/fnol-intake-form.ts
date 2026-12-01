@@ -10,15 +10,18 @@ import {
   AssetType,
   CauseOfLossCode,
   CreateClaimCommand,
-  NewClaimParty,
   NewRiskObject,
-  PartyRole,
-  PartyType,
   Policy,
   ReserveComponentType,
 } from '../../api/models';
 import { FnolLabels, FnolLimits, InForceStatus } from '../../core/constants/fnol-intake';
-import { ServerErrorKey } from '../../shared/forms/server-errors';
+import { fieldError as commonFieldError } from '../../shared/forms/field-error';
+import {
+  PartyForm,
+  createPartyForm,
+  optionalText,
+  toNewParty,
+} from '../../shared/party-form/party-form';
 
 // The FNOL form (spec s.11.2): one FormGroup per step, typed, so `form.value` and the controls'
 // names are checked by the compiler. The control names match the API's fields in camelCase
@@ -26,16 +29,6 @@ import { ServerErrorKey } from '../../shared/forms/server-errors';
 
 /** The component that may be negative (spec s.6.1); every other initial reserve must be > 0. */
 const NegativeAllowedComponent: ReserveComponentType = 'SubrogationRecoverable';
-
-export type PartyForm = FormGroup<{
-  role: FormControl<PartyRole | null>;
-  type: FormControl<PartyType>;
-  firstName: FormControl<string>;
-  lastName: FormControl<string>;
-  companyName: FormControl<string>;
-  email: FormControl<string>;
-  phone: FormControl<string>;
-}>;
 
 export type RiskObjectForm = FormGroup<{
   assetType: FormControl<AssetType | null>;
@@ -115,12 +108,6 @@ export function minTrimmedLength(length: number): ValidatorFn {
   };
 }
 
-/** A name field is required only for the matching party type (spec s.9.3). */
-function requiredForType(type: PartyType): ValidatorFn {
-  return (control) =>
-    control.parent?.get('type')?.value === type ? Validators.required(control) : null;
-}
-
 /**
  * The optional initial reserve's amount (spec s.11.2 step 3, BR-R-01): no component means no
  * reserve; with a component the amount is required, not zero, and positive except for
@@ -151,86 +138,23 @@ export const noOpenDraft: ValidatorFn = (group) =>
     ? { draftOpen: true }
     : null;
 
-/** The message under a field for each validator key; a form can override one. */
-const FieldErrorTexts: Readonly<Record<string, string>> = {
-  required: FnolLabels.required,
-  email: FnolLabels.invalidEmail,
-  maxlength: FnolLabels.tooLong,
-  min: FnolLabels.amountNotNegative,
+/** The texts of the FNOL form's own validators; the common ones come from FieldErrorMessages. */
+const FnolFieldErrorTexts: Readonly<Record<string, string>> = {
   inFuture: FnolLabels.lossDateInFuture,
   minTrimmedLength: FnolLabels.lossDescriptionTooShort,
   zero: FnolLabels.reserveAmountNotZero,
   notPositive: FnolLabels.reserveAmountPositive,
-  matDatepickerParse: FnolLabels.invalidDate,
-  matTimepickerParse: FnolLabels.invalidTime,
 };
 
-/**
- * The one message a `mat-error` shows for a control: the API's message first (decisions.md F19),
- * otherwise the text of its first failing validator.
- */
+/** The one message a `mat-error` of the FNOL form shows for a control (see shared fieldError). */
 export function fieldError(
   control: AbstractControl,
   overrides: Readonly<Record<string, string>> = {},
 ): string {
-  const errors = control.errors ?? {};
-  if (errors[ServerErrorKey]) {
-    return errors[ServerErrorKey] as string;
-  }
-
-  const key = Object.keys(errors)[0];
-  return key ? (overrides[key] ?? FieldErrorTexts[key] ?? '') : '';
-}
-
-/** The API's messages on any control of a saved row, shown on its card. */
-export function serverErrorMessages(group: FormGroup): string[] {
-  return Object.values(group.controls)
-    .map((control) => control.getError(ServerErrorKey) as string | null)
-    .filter((message): message is string => !!message);
+  return commonFieldError(control, { ...FnolFieldErrorTexts, ...overrides });
 }
 
 // ----- Factories -----
-
-export function createPartyForm(): PartyForm {
-  const party: PartyForm = new FormGroup({
-    role: new FormControl<PartyRole | null>(null, Validators.required),
-    type: new FormControl<PartyType>('Person', { nonNullable: true }),
-    firstName: new FormControl('', {
-      nonNullable: true,
-      validators: [requiredForType('Person'), Validators.maxLength(FnolLimits.nameMaxLength)],
-    }),
-    lastName: new FormControl('', {
-      nonNullable: true,
-      validators: [requiredForType('Person'), Validators.maxLength(FnolLimits.nameMaxLength)],
-    }),
-    companyName: new FormControl('', {
-      nonNullable: true,
-      validators: [
-        requiredForType('Company'),
-        Validators.maxLength(FnolLimits.companyNameMaxLength),
-      ],
-    }),
-    email: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.email, Validators.maxLength(FnolLimits.emailMaxLength)],
-    }),
-    phone: new FormControl('', {
-      nonNullable: true,
-      validators: Validators.maxLength(FnolLimits.phoneMaxLength),
-    }),
-  });
-
-  // The name validators read the type through the parent, which a control doesn't have yet when
-  // it is first validated; check them again now that the group exists.
-  revalidateNames(party);
-  return party;
-}
-
-/** Re-runs the name checks, which depend on the party type. */
-export function revalidateNames(party: PartyForm): void {
-  const { firstName, lastName, companyName } = party.controls;
-  [firstName, lastName, companyName].forEach((control) => control.updateValueAndValidity());
-}
 
 export function createRiskObjectForm(): RiskObjectForm {
   return new FormGroup({
@@ -291,12 +215,6 @@ export function createReserveForm(): ReserveForm {
 }
 
 /** A copy of a saved draft row for the step's list, so the row can be reset for the next one. */
-export function copyPartyForm(draft: PartyForm): PartyForm {
-  const copy = createPartyForm();
-  copy.setValue(draft.getRawValue());
-  return copy;
-}
-
 export function copyRiskObjectForm(draft: RiskObjectForm): RiskObjectForm {
   const copy = createRiskObjectForm();
   copy.setValue(draft.getRawValue());
@@ -308,13 +226,6 @@ export function copyRiskObjectForm(draft: RiskObjectForm): RiskObjectForm {
 /** Whether the parties include a Claimant (BR-C-03): the step shows a warning while not. */
 export function hasClaimant(parties: FormArray<PartyForm>): boolean {
   return parties.controls.some((party) => party.controls.role.value === 'Claimant');
-}
-
-/** The display name of a party card: a person's full name or the company name. */
-export function partyName(party: PartyForm['value']): string {
-  return party.type === 'Company'
-    ? (party.companyName ?? '').trim()
-    : `${party.firstName ?? ''} ${party.lastName ?? ''}`.trim();
 }
 
 /**
@@ -337,26 +248,6 @@ export function inForceStatus(policy: Policy, lossDate: Date | null): InForceSta
   return lossDay >= policy.effectiveDate && lossDay <= policy.expirationDate
     ? 'inForce'
     : 'outsidePeriod';
-}
-
-/** Trims a text field; an empty one is sent as null. */
-function optionalText(value: string | null | undefined): string | null {
-  const trimmed = (value ?? '').trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function toNewParty(party: PartyForm): NewClaimParty {
-  const value = party.getRawValue();
-  const isCompany = value.type === 'Company';
-  return {
-    role: value.role!,
-    type: value.type,
-    firstName: isCompany ? null : optionalText(value.firstName),
-    lastName: isCompany ? null : optionalText(value.lastName),
-    companyName: isCompany ? optionalText(value.companyName) : null,
-    email: optionalText(value.email),
-    phone: optionalText(value.phone),
-  };
 }
 
 function toNewRiskObject(riskObject: RiskObjectForm): NewRiskObject {

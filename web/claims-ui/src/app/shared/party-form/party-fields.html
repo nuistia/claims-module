@@ -1,0 +1,57 @@
+<div [formGroup]="form()">
+  <div class="row">
+    <mat-form-field appearance="outline">
+      <mat-label>{{ labels.role }}</mat-label>
+      <mat-select formControlName="role">
+        @for (role of partyRoles; track role) {
+          <mat-option [value]="role">{{ partyRoleLabels[role] }}</mat-option>
+        }
+      </mat-select>
+      <mat-error>{{ fieldError(form().controls.role) }}</mat-error>
+    </mat-form-field>
+
+    <mat-button-toggle-group
+      formControlName="type"
+      [attr.aria-label]="labels.type"
+      (change)="typeChanged()"
+    >
+      @for (type of partyTypes; track type) {
+        <mat-button-toggle [value]="type">{{ partyTypeLabels[type] }}</mat-button-toggle>
+      }
+    </mat-button-toggle-group>
+  </div>
+
+  <div class="row">
+    @if (form().controls.type.value === 'Company') {
+      <mat-form-field appearance="outline" class="grow">
+        <mat-label>{{ labels.companyName }}</mat-label>
+        <input matInput formControlName="companyName" />
+        <mat-error>{{ fieldError(form().controls.companyName) }}</mat-error>
+      </mat-form-field>
+    } @else {
+      <mat-form-field appearance="outline" class="grow">
+        <mat-label>{{ labels.firstName }}</mat-label>
+        <input matInput formControlName="firstName" />
+        <mat-error>{{ fieldError(form().controls.firstName) }}</mat-error>
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="grow">
+        <mat-label>{{ labels.lastName }}</mat-label>
+        <input matInput formControlName="lastName" />
+        <mat-error>{{ fieldError(form().controls.lastName) }}</mat-error>
+      </mat-form-field>
+    }
+  </div>
+
+  <div class="row">
+    <mat-form-field appearance="outline" class="grow">
+      <mat-label>{{ labels.email }}</mat-label>
+      <input matInput type="email" formControlName="email" />
+      <mat-error>{{ fieldError(form().controls.email) }}</mat-error>
+    </mat-form-field>
+    <mat-form-field appearance="outline" class="grow">
+      <mat-label>{{ labels.phone }}</mat-label>
+      <input matInput type="tel" formControlName="phone" />
+      <mat-error>{{ fieldError(form().controls.phone) }}</mat-error>
+    </mat-form-field>
+  </div>
+</div>

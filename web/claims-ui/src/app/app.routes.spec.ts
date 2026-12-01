@@ -14,11 +14,12 @@ describe('app routes', () => {
   let harness: RouterTestingHarness;
 
   beforeEach(async () => {
-    // The dashboard loads claims and cause of loss codes; these tests only check routing.
+    // The dashboard loads claims and cause of loss codes, the detail page loads a claim; these
+    // tests only check routing.
     TestBed.configureTestingModule({
       providers: [
         provideRouter(routes),
-        { provide: ClaimsService, useValue: { list: () => of(null) } },
+        { provide: ClaimsService, useValue: { list: () => of(null), get: () => of(null) } },
         { provide: ReferenceDataService, useValue: { causeOfLossCodes: () => of([]) } },
       ],
     });

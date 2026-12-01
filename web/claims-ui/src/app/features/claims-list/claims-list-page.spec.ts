@@ -5,6 +5,7 @@ import { ClaimsService } from '../../api/claims.service';
 import { ClaimSummary, ListClaimsQuery, PagedResult } from '../../api/models';
 import { ReferenceDataService } from '../../api/reference-data.service';
 import { ClaimsListLabels } from '../../core/constants/claims-list';
+import { SlaMarkerLabels } from '../../core/constants/display-labels';
 import { ClaimsListPage } from './claims-list-page';
 
 const Claim: ClaimSummary = {
@@ -76,18 +77,20 @@ describe('ClaimsListPage', () => {
     expect(cells).toContain('Vehicle Collision');
     expect(cells).toContain('$12,500.00');
     expect(element.querySelector('app-status-badge')?.textContent?.trim()).toBe('Open');
-    expect(element.querySelector('.sla')?.textContent?.trim()).toBe(ClaimsListLabels.slaBreached);
+    expect(element.querySelector('.sla')?.textContent?.trim()).toBe(SlaMarkerLabels.text);
     expect(element.querySelector('.count')?.textContent?.trim()).toBe('128 claims');
   });
 
-  it('opens the claim detail when a row is clicked', async () => {
-    const element = await render('/claims', pageOf([Claim]));
+  it('opens the claim detail when a row is clicked, remembering the list URL', async () => {
+    const element = await render('/claims?status=Open', pageOf([Claim]));
     const router = TestBed.inject(Router);
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
     element.querySelector<HTMLElement>('tr.row')!.click();
 
-    expect(navigate).toHaveBeenCalledWith(['/', 'claims', 'c1']);
+    expect(navigate).toHaveBeenCalledWith(['/', 'claims', 'c1'], {
+      state: { returnUrl: '/claims?status=Open' },
+    });
   });
 
   it('shows the filtered empty state with a Clear filters button', async () => {

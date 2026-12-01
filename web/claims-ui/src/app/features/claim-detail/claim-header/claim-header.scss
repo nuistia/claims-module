@@ -1,0 +1,48 @@
+@use 'tokens';
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: tokens.$space-s;
+}
+
+.claim-number {
+  margin: 0;
+}
+
+.copy {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+// Pushes Change status to the right end of the row.
+.status-action {
+  margin-left: auto;
+}
+
+.spinner {
+  display: inline-block;
+  margin-right: tokens.$space-s;
+  vertical-align: middle;
+}
+
+.menu-hint {
+  margin-left: tokens.$space-s;
+  color: var(--mat-sys-on-surface-variant);
+  font-size: tokens.$font-size-small;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: tokens.$space-m tokens.$space-xl;
+  margin: tokens.$space-m 0 0;
+
+  dt {
+    color: var(--mat-sys-on-surface-variant);
+    font-size: tokens.$font-size-small;
+  }
+
+  dd {
+    margin: tokens.$space-xxs 0 0;
+  }
+}

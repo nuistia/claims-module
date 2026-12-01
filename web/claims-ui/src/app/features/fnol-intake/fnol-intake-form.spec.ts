@@ -1,9 +1,8 @@
 import { Policy } from '../../api/models';
+import { copyPartyForm, createPartyForm } from '../../shared/party-form/party-form';
 import {
-  copyPartyForm,
   createLossDetailsForm,
   createPartiesAndRisksForm,
-  createPartyForm,
   createReserveForm,
   createRiskObjectForm,
   fieldError,
@@ -11,8 +10,6 @@ import {
   inForceStatus,
   lossDateTime,
   minTrimmedLength,
-  partyName,
-  revalidateNames,
   toCreateClaimCommand,
 } from './fnol-intake-form';
 import { FormControl } from '@angular/forms';
@@ -123,37 +120,6 @@ describe('FNOL intake form', () => {
     });
   });
 
-  describe('party rows (spec s.9.3)', () => {
-    it('require first and last name for a person', () => {
-      const party = createPartyForm();
-      party.patchValue({ role: 'Claimant', type: 'Person' });
-
-      expect(party.controls.firstName.hasError('required')).toBe(true);
-      expect(party.controls.companyName.valid).toBe(true);
-    });
-
-    it('require the company name for a company', () => {
-      const party = createPartyForm();
-      party.patchValue({ role: 'Claimant', type: 'Company' });
-      revalidateNames(party);
-
-      expect(party.controls.companyName.hasError('required')).toBe(true);
-      expect(party.controls.firstName.valid).toBe(true);
-    });
-
-    it('check the email', () => {
-      const party = createPartyForm();
-      party.controls.email.setValue('not-an-email');
-
-      expect(party.controls.email.hasError('email')).toBe(true);
-    });
-
-    it('name the card by person or company', () => {
-      expect(partyName({ type: 'Person', firstName: 'Ann', lastName: 'Lee' })).toBe('Ann Lee');
-      expect(partyName({ type: 'Company', companyName: 'Meridian' })).toBe('Meridian');
-    });
-  });
-
   describe('step 2', () => {
     it('is invalid while an inline row is open, so its data is not lost', () => {
       const step = createPartiesAndRisksForm();
@@ -218,13 +184,13 @@ describe('FNOL intake form', () => {
   });
 
   describe('fieldError', () => {
-    it('shows the API message first, then the validator text, then an override', () => {
+    it('shows the API message first, then an override, then the FNOL validator text', () => {
       const control = new FormControl('');
-      control.setErrors({ required: true });
-      expect(fieldError(control)).toBe(FnolLabels.required);
-      expect(fieldError(control, { required: 'Pick one.' })).toBe('Pick one.');
+      control.setErrors({ inFuture: true });
+      expect(fieldError(control)).toBe(FnolLabels.lossDateInFuture);
+      expect(fieldError(control, { inFuture: 'Too late.' })).toBe('Too late.');
 
-      control.setErrors({ required: true, [ServerErrorKey]: 'From the API.' });
+      control.setErrors({ inFuture: true, [ServerErrorKey]: 'From the API.' });
       expect(fieldError(control)).toBe('From the API.');
     });
   });

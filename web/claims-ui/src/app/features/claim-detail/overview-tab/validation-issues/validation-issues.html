@@ -1,0 +1,65 @@
+<header class="head">
+  <h2>{{ labels.issues }}</h2>
+  <button
+    mat-stroked-button
+    type="button"
+    [disabled]="locked() || busy() !== null"
+    (click)="rerunChecks()"
+  >
+    @if (busy() === 'checks') {
+      <mat-spinner class="spinner" [diameter]="spinnerDiameter" />
+    }
+    {{ labels.rerunChecks }}
+  </button>
+</header>
+
+<ul class="issues">
+  @for (issue of claim().validationIssues; track issue.id) {
+    <li class="issue" [class.closed]="issue.status !== 'Open'">
+      <span
+        class="severity"
+        [class.critical]="issue.severity === 'Critical'"
+        [class.warning]="issue.severity === 'Warning'"
+        >{{ severityLabels[issue.severity] }}</span
+      >
+      <div class="body">
+        <span class="message">{{ issue.message }}</span>
+        <span class="meta">
+          {{ statusLabels[issue.status] }} · {{ issue.raisedAt | date: dateTimeFormat }}
+          @if (issue.waiveReason; as reason) {
+            · {{ reason }}
+          }
+        </span>
+      </div>
+      @if (issue.status === 'Open') {
+        @if (issue.severity === 'Warning') {
+          <button
+            mat-button
+            type="button"
+            [disabled]="locked() || busy() !== null"
+            (click)="acknowledge(issue)"
+          >
+            @if (busy() === issue.id) {
+              <mat-spinner class="spinner" [diameter]="spinnerDiameter" />
+            }
+            {{ labels.acknowledge }}
+          </button>
+        } @else {
+          <button
+            mat-button
+            type="button"
+            [disabled]="locked() || busy() !== null"
+            (click)="waive(issue)"
+          >
+            @if (busy() === issue.id) {
+              <mat-spinner class="spinner" [diameter]="spinnerDiameter" />
+            }
+            {{ labels.waive }}
+          </button>
+        }
+      }
+    </li>
+  } @empty {
+    <li class="empty">{{ labels.noIssues }}</li>
+  }
+</ul>

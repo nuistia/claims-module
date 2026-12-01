@@ -127,6 +127,7 @@ Rules:
 - HTTP: one typed service per resource in `src/app/api`; the interceptors in `core/http` add the Bearer token and a correlation id and show every API error in a snackbar; forms put 422 messages on their fields with `applyServerErrors`.
 - Angular style guide file naming (`shell.ts` / class `Shell`, no `.component` suffix); standalone components, signals, zoneless.
 - Templates always live in a separate `<name>.html` file (`templateUrl`), never inline, even for one line; styles go in `<name>.scss` when the component has any.
+- Shared form pieces (party form, `fieldError`, policy typeahead) live in `shared/`; test helpers used by several specs go in a `testing.ts`, which `tsconfig.app.json` leaves out of the app build.
 
 ## Commands
 
