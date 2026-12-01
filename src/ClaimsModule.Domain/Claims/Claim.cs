@@ -413,27 +413,9 @@ public sealed class Claim : AggregateRoot
             throw new ArgumentException("The policy must be the one linked to the claim.", nameof(policy));
         }
 
-        if (!HasActiveClaimant)
+        foreach (var check in EvaluateIntakeChecks(policy).Where(c => c.Holds))
         {
-            RaiseValidationIssue(ValidationIssueCodes.NoClaimant, ValidationSeverity.Critical, ValidationIssueMessages.NoClaimant, now);
-        }
-
-        if (policy is null)
-        {
-            RaiseValidationIssue(ValidationIssueCodes.NoPolicyLinked, ValidationSeverity.Warning, ValidationIssueMessages.NoPolicyLinked, now);
-        }
-        else if (!policy.Covers(LossEvent.LossDate))
-        {
-            RaiseValidationIssue(
-                ValidationIssueCodes.LossDateOutsidePolicyPeriod,
-                ValidationSeverity.Warning,
-                ValidationIssueMessages.LossDateOutsidePolicyPeriod,
-                now);
-        }
-
-        if (_riskObjects.Count == 0)
-        {
-            RaiseValidationIssue(ValidationIssueCodes.NoRiskObjects, ValidationSeverity.Warning, ValidationIssueMessages.NoRiskObjects, now);
+            RaiseValidationIssue(check.Code, check.Severity, check.Message, now);
         }
     }
 
@@ -456,15 +438,11 @@ public sealed class Claim : AggregateRoot
             return ClaimErrors.Locked;
         }
 
-        Recheck(ValidationIssueCodes.NoClaimant, ValidationSeverity.Critical, ValidationIssueMessages.NoClaimant, !HasActiveClaimant, now);
-        Recheck(ValidationIssueCodes.NoPolicyLinked, ValidationSeverity.Warning, ValidationIssueMessages.NoPolicyLinked, policy is null, now);
-        Recheck(
-            ValidationIssueCodes.LossDateOutsidePolicyPeriod,
-            ValidationSeverity.Warning,
-            ValidationIssueMessages.LossDateOutsidePolicyPeriod,
-            policy is not null && !policy.Covers(LossEvent.LossDate),
-            now);
-        Recheck(ValidationIssueCodes.NoRiskObjects, ValidationSeverity.Warning, ValidationIssueMessages.NoRiskObjects, _riskObjects.Count == 0, now);
+        foreach (var check in EvaluateIntakeChecks(policy))
+        {
+            Recheck(check.Code, check.Severity, check.Message, check.Holds, now);
+        }
+
         return Result.Success();
     }
 
@@ -628,6 +606,9 @@ public sealed class Claim : AggregateRoot
         Status = newStatus;
         RaiseDomainEvent(new ClaimStatusChanged(Id, oldStatus, newStatus, reason, now));
     }
+
+    private IReadOnlyList<IntakeCheck> EvaluateIntakeChecks(Policy? policy) =>
+        IntakeChecks.Evaluate(policy, LossEvent.LossDate, HasActiveClaimant, _riskObjects.Count > 0);
 
     private void Recheck(string code, ValidationSeverity severity, string message, bool findingHolds, DateTimeOffset now)
     {

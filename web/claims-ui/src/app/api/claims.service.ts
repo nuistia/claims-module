@@ -13,6 +13,7 @@ import {
   ClaimSummary,
   CreateClaimCommand,
   Guid,
+  IntakeIssue,
   ListClaimsQuery,
   NewClaimParty,
   PagedResult,
@@ -40,6 +41,14 @@ export class ClaimsService {
   create(command: CreateClaimCommand, idempotencyKey: string): Observable<ClaimDetail> {
     const headers = new NgHttpHeaders({ [HttpHeaders.idempotencyKey]: idempotencyKey });
     return this._http.post<ClaimDetail>(this.url(), command, { headers });
+  }
+
+  /**
+   * Runs the intake checks on the form data without saving (decisions.md F2): the issues the new
+   * claim would get, for the warnings dialog before Create Claim.
+   */
+  checkIntake(command: CreateClaimCommand): Observable<IntakeIssue[]> {
+    return this._http.post<IntakeIssue[]>(this.url(ApiPaths.intakeCheck), command);
   }
 
   auditLog(id: Guid, page: number, pageSize: number): Observable<PagedResult<AuditEntry>> {

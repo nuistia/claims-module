@@ -1,0 +1,26 @@
+@use 'tokens';
+
+h3 {
+  margin: 0 0 tokens.$space-s;
+  font: var(--mat-sys-title-medium);
+}
+
+.note {
+  margin: 0 0 tokens.$space-s;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: tokens.$space-m;
+}
+
+// Lines the indicator up with the middle of the fields next to it.
+.indicator {
+  margin-top: tokens.$space-m;
+}
+
+.disabled h3 {
+  color: var(--mat-sys-on-surface-variant);
+}

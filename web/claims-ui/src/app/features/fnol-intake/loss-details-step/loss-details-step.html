@@ -1,0 +1,119 @@
+<div [formGroup]="form" class="fields">
+  <section class="policy">
+    <mat-slide-toggle formControlName="unknownPolicy">{{ labels.unknownPolicy }}</mat-slide-toggle>
+
+    @if (form.controls.unknownPolicy.value) {
+      <p class="note">{{ labels.unknownPolicyNote }}</p>
+    } @else {
+      <mat-form-field appearance="outline" class="full">
+        <mat-label>{{ labels.policySearch }}</mat-label>
+        <input
+          matInput
+          formControlName="policy"
+          [matAutocomplete]="policyList"
+          autocomplete="off"
+        />
+        <mat-autocomplete #policyList [displayWith]="displayPolicy">
+          @for (policy of policyOptions(); track policy.id) {
+            <mat-option [value]="policy">
+              <span class="option-main">{{ policy.policyNumber }}</span>
+              <span class="option-sub">{{ policy.clientName }}</span>
+            </mat-option>
+          }
+        </mat-autocomplete>
+        <mat-error>{{
+          fieldError(form.controls.policy, { notPicked: labels.policyRequired })
+        }}</mat-error>
+      </mat-form-field>
+
+      @if (selectedPolicy(); as policy) {
+        <div class="policy-card">
+          <div class="policy-head">
+            <span class="policy-number">{{ policy.policyNumber }}</span>
+            <span class="client">{{ policy.clientName }}</span>
+            @if (inForce(policy); as status) {
+              <span class="badge" [class.in-force]="status === 'inForce'">{{
+                inForceLabels[status]
+              }}</span>
+            }
+          </div>
+          <dl class="policy-facts">
+            <dt>{{ labels.effective }}</dt>
+            <dd>
+              {{ policy.effectiveDate | date: dateFormat }} –
+              {{ policy.expirationDate | date: dateFormat }}
+            </dd>
+            <dt>{{ labels.coverage }}</dt>
+            <dd>{{ policy.coverageTypes.join(', ') }}</dd>
+          </dl>
+        </div>
+      }
+    }
+  </section>
+
+  <div class="row">
+    <mat-form-field appearance="outline">
+      <mat-label>{{ labels.lossDate }}</mat-label>
+      <input matInput formControlName="lossDate" [matDatepicker]="datePicker" [max]="maxDate" />
+      <mat-datepicker-toggle matIconSuffix [for]="datePicker" />
+      <mat-datepicker #datePicker />
+      <mat-error>{{ fieldError(form.controls.lossDate) }}</mat-error>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>{{ labels.lossTime }}</mat-label>
+      <input matInput formControlName="lossTime" [matTimepicker]="timePicker" />
+      <mat-timepicker-toggle matIconSuffix [for]="timePicker" />
+      <mat-timepicker #timePicker />
+      <mat-error>{{ fieldError(form.controls.lossTime) }}</mat-error>
+    </mat-form-field>
+  </div>
+
+  <mat-form-field appearance="outline" class="full">
+    <mat-label>{{ labels.causeOfLoss }}</mat-label>
+    <input
+      matInput
+      formControlName="causeOfLossCode"
+      [matAutocomplete]="causeList"
+      autocomplete="off"
+    />
+    <mat-autocomplete #causeList [displayWith]="displayCause">
+      @for (cause of causeOptions(); track cause.code) {
+        <mat-option [value]="cause">
+          <span class="option-main">{{ cause.code }}</span>
+          <span class="option-sub">{{ cause.name }}</span>
+        </mat-option>
+      }
+    </mat-autocomplete>
+    <mat-error>{{
+      fieldError(form.controls.causeOfLossCode, { notPicked: labels.causeOfLossRequired })
+    }}</mat-error>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" class="full">
+    <mat-label>{{ labels.lossDescription }}</mat-label>
+    <textarea matInput formControlName="lossDescription"></textarea>
+    <mat-hint
+      align="end"
+      [class.met]="form.controls.lossDescription.value.trim().length >= descriptionMinLength"
+      >{{ descriptionCount() }}</mat-hint
+    >
+    <mat-error>{{ fieldError(form.controls.lossDescription) }}</mat-error>
+  </mat-form-field>
+
+  <div class="row">
+    <mat-form-field appearance="outline" class="grow">
+      <mat-label>{{ labels.lossLocation }}</mat-label>
+      <input matInput formControlName="lossLocation" />
+      <mat-error>{{ fieldError(form.controls.lossLocation) }}</mat-error>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>{{ labels.estimatedLoss }}</mat-label>
+      <span matTextPrefix>$&nbsp;</span>
+      <input matInput type="number" formControlName="estimatedLossAmount" />
+      <mat-hint>{{ labels.optional }}</mat-hint>
+      <mat-error>{{ fieldError(form.controls.estimatedLossAmount) }}</mat-error>
+    </mat-form-field>
+  </div>
+</div>
