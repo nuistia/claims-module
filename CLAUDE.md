@@ -148,7 +148,7 @@ Rules:
 - Add a migration: `dotnet ef migrations add <Name> -p src/ClaimsModule.Persistence -s src/ClaimsModule.API -o Migrations`
 - Apply migrations: `dotnet ef database update -p src/ClaimsModule.Persistence -s src/ClaimsModule.API` (connection string from user secrets or `ConnectionStrings__ClaimsDb`)
 - Bicep check: `az bicep lint --file infra/main.bicep` and `az bicep build-params --file infra/main.bicepparam` (the second needs a `JWT_SIGNING_KEY` environment variable of at least 32 characters; any value works for a local check)
-- Deploy: GitHub Actions › Deploy › Run workflow (`.github/workflows/deploy.yml`; needs the `production` environment's variables and the `JWT_SIGNING_KEY` secret, see `docs/azure-setup.md`)
+- Deploy: runs on every push to `main` (the release PR from `dev`), or by hand with GitHub Actions › Deploy › Run workflow (`.github/workflows/deploy.yml`; needs the `production` environment's variables and the `JWT_SIGNING_KEY` secret, see `docs/azure-setup.md`)
 - Hand-written SQL must be kept if a migration is ever regenerated: the audit-log trigger in `InitialCreate`, and `READ_COMMITTED_SNAPSHOT` in `EnableReadCommittedSnapshot` (its own migration, because `ALTER DATABASE` can't run in a transaction).
 - Frontend (from `web/claims-ui`, Node 22.22.3+, 24.15+ or 26+): `npm install`, then `npm start` (ng serve at http://localhost:4200; `/api` is proxied to http://localhost:5080, so run the API too)
 - Frontend checks: `npm run lint`, `npm run format:check` (`npm run format` fixes), `npm run test:ci` (Vitest, one run), `npm run build`
