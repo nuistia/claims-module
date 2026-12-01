@@ -1,0 +1,89 @@
+@use 'tokens';
+
+.audit {
+  margin-top: tokens.$space-l;
+}
+
+.head {
+  margin-bottom: tokens.$space-s;
+
+  h2 {
+    margin: 0;
+    font: var(--mat-sys-title-medium);
+  }
+}
+
+.note,
+.empty,
+.meta,
+.time {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.note {
+  margin: tokens.$space-xs 0 0;
+  font-size: tokens.$font-size-small;
+}
+
+.entries {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: tokens.$border-width solid var(--mat-sys-outline-variant);
+  border-radius: tokens.$radius-l;
+  background: var(--mat-sys-surface-container-lowest);
+  list-style: none;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: tokens.$audit-time-width 1fr;
+  gap: tokens.$space-m;
+  padding: tokens.$space-s tokens.$space-m;
+
+  & + & {
+    border-top: tokens.$border-width solid var(--mat-sys-outline-variant);
+  }
+}
+
+.time {
+  font-size: tokens.$font-size-small;
+  line-height: tokens.$line-height-badge;
+}
+
+// Spec s.11.3 names no colour for the event type badge: a neutral pill (decisions.md F29).
+.pill {
+  display: inline-block;
+  padding: tokens.$space-xxs tokens.$space-s;
+  border-radius: tokens.$radius-pill;
+  background: var(--mat-sys-surface-container-high);
+  font-size: tokens.$font-size-small;
+  font-weight: tokens.$font-weight-medium;
+  line-height: tokens.$line-height-badge;
+}
+
+.description {
+  margin: tokens.$space-xxs 0;
+  word-break: break-word;
+}
+
+.meta {
+  margin: 0;
+  font-size: tokens.$font-size-small;
+
+  a {
+    color: var(--mat-sys-primary);
+  }
+}
+
+.stale {
+  opacity: tokens.$stale-opacity;
+}
+
+.hidden {
+  visibility: hidden;
+}
+
+.loading {
+  margin: tokens.$space-l auto;
+}

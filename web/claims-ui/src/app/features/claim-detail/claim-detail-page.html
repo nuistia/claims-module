@@ -34,13 +34,21 @@
           <app-parties-tab [claim]="claim" />
         </ng-template>
       </mat-tab>
-      @for (tab of placeholderTabs; track tab) {
-        <mat-tab [label]="tabLabels[tab]">
-          <ng-template matTabContent>
-            <p class="placeholder">{{ labels.comingNext }}</p>
-          </ng-template>
-        </mat-tab>
-      }
+      <mat-tab [label]="tabLabels.reserves">
+        <ng-template matTabContent>
+          <app-reserves-tab [claim]="claim" />
+        </ng-template>
+      </mat-tab>
+      <mat-tab [label]="tabLabels.documents">
+        <ng-template matTabContent>
+          <app-documents-tab [claim]="claim" />
+        </ng-template>
+      </mat-tab>
+      <mat-tab [label]="tabLabels.audit">
+        <ng-template matTabContent>
+          <app-audit-tab [claim]="claim" />
+        </ng-template>
+      </mat-tab>
     </mat-tab-group>
   } @else {
     <mat-progress-bar mode="indeterminate" />

@@ -60,6 +60,7 @@ internal sealed class ClaimMappingProfile : Profile
                 .Sum(t => t.Amount)));
 
         CreateMap<ClaimDocument, ClaimDocumentDto>();
-        CreateMap<ClaimAuditLogEntry, AuditEntryDto>();
+        CreateMap<ClaimAuditLogEntry, AuditEntryDto>()
+            .ForMember(d => d.CreatedByName, o => o.Ignore());
     }
 }

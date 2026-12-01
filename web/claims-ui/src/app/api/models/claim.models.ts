@@ -156,7 +156,9 @@ export interface AuditEntry {
   relatedEntityType: string | null;
   correlationId: Guid | null;
   createdAt: IsoDateTime;
+  /** Null for work done by a background job. */
   createdByUserId: Guid | null;
+  createdByName: string | null;
 }
 
 /** `POST /api/claims` body: the whole FNOL intake in one request (spec s.5.2, s.10.1). */

@@ -66,3 +66,13 @@ $fnol-review-label-width: 220px;
 // ----- Claim detail -----
 // The label column of the Overview tab's facts.
 $claim-detail-label-width: 160px;
+
+// ----- Claim detail: Reserves, Documents, Audit Log -----
+// One summary card per reserve component, side by side (spec s.6.1 has four).
+$reserve-card-columns: 4;
+// How long the Add Reserve panel takes to slide in.
+$panel-slide-duration: 200ms;
+// The upload progress bar's width.
+$upload-progress-width: 240px;
+// The time column of the Audit Log.
+$audit-time-width: 160px;

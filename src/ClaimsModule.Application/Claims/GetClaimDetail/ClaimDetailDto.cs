@@ -200,4 +200,7 @@ public sealed class AuditEntryDto
     public DateTimeOffset CreatedAt { get; init; }
 
     public Guid? CreatedByUserId { get; init; }
+
+    /// <summary>The user's display name; null for system work (background jobs).</summary>
+    public string? CreatedByName { get; set; }
 }

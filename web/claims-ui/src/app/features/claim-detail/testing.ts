@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import { ClaimDetail, ClaimParty } from '../../api/models';
+import { ClaimDetail, ClaimParty, ReserveTransaction } from '../../api/models';
 import { ClaimDetailState } from './claim-detail-state';
 
 // Test helpers of the claim detail specs.
@@ -62,6 +62,41 @@ export function claimDetail(overrides: Partial<ClaimDetail> = {}): ClaimDetail {
     reserves: [],
     documents: [],
     recentAuditEntries: [],
+    ...overrides,
+  };
+}
+
+/** An auto-approved Add on Indemnity; tests override what they check. */
+export function reserveTransaction(
+  overrides: Partial<ReserveTransaction> = {},
+): ReserveTransaction {
+  return {
+    id: 't1',
+    reserveComponentId: 'r1',
+    componentType: 'Indemnity',
+    changeSequence: 1,
+    transactionType: 'Add',
+    amount: 5_000,
+    currency: 'USD',
+    previousBalance: 0,
+    newBalance: 5_000,
+    changeReason: 'Initial estimate',
+    requiredAuthority: 'None',
+    approvalStatus: 'AutoApproved',
+    submittedByUserId: 'u1',
+    submittedByName: 'Claims Handler',
+    submittedAt: '2025-06-15T10:00:00Z',
+    approvedByUserId: null,
+    approvedByName: null,
+    approvedAt: null,
+    rejectedByUserId: null,
+    rejectedByName: null,
+    rejectedAt: null,
+    rejectionReason: null,
+    cancelledAt: null,
+    postingStatus: 'Posted',
+    postedAt: '2025-06-15T10:01:00Z',
+    idempotencyKey: 'Reserve:r1:Change:1',
     ...overrides,
   };
 }

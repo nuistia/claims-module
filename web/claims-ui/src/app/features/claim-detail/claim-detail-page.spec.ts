@@ -5,7 +5,7 @@ import { of } from 'rxjs';
 import { ClaimsService } from '../../api/claims.service';
 import { ReferenceDataService } from '../../api/reference-data.service';
 import { ReservesService } from '../../api/reserves.service';
-import { ClaimDetailLabels, ClaimDetailTabLabels } from '../../core/constants/claim-detail';
+import { ClaimDetailTabLabels } from '../../core/constants/claim-detail';
 import { ClaimDetailPage, returnUrlFrom } from './claim-detail-page';
 import { claimDetail } from './testing';
 
@@ -14,7 +14,13 @@ describe('ClaimDetailPage', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'claims/:id', component: ClaimDetailPage }]),
-        { provide: ClaimsService, useValue: { get: () => of(claimDetail()) } },
+        {
+          provide: ClaimsService,
+          useValue: {
+            get: () => of(claimDetail()),
+            auditLog: () => of({ items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 0 }),
+          },
+        },
         { provide: ReferenceDataService, useValue: { claimStatuses: () => of([]) } },
         { provide: ReservesService, useValue: {} },
       ],
@@ -41,12 +47,11 @@ describe('ClaimDetailPage', () => {
     expect(selectedTab(element)).toBe(ClaimDetailTabLabels.parties);
   });
 
-  it('shows the next-step placeholder on the tabs not built yet', async () => {
+  it('opens the Audit Log tab from the URL and loads its first page', async () => {
     const { element } = await render('/claims/c1?tab=audit');
 
-    expect(element.querySelector('.placeholder')?.textContent).toContain(
-      ClaimDetailLabels.comingNext,
-    );
+    expect(selectedTab(element)).toBe(ClaimDetailTabLabels.audit);
+    expect(element.querySelector('app-audit-tab')).not.toBeNull();
   });
 
   describe('returnUrlFrom', () => {

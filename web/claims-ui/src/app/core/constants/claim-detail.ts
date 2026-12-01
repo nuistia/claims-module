@@ -106,7 +106,6 @@ export const ClaimDetailLabels = {
   noNextStatus: 'No further status changes',
   roleRequired: 'or above',
   locked: 'Claim is locked: Closed and Withdrawn claims cannot be edited.',
-  comingNext: 'This tab is built in the next step.',
   // Status change dialog
   statusTitle: 'Change status',
   statusConfirm: 'Change status',

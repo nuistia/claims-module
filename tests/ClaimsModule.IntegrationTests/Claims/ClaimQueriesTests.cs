@@ -272,6 +272,23 @@ public class ClaimQueriesTests
         Assert.Equal(times.OrderByDescending(t => t), times);
     }
 
+    // Spec 11.3 tab 5: each entry shows its user, so the log carries the user's display name.
+    [Fact]
+    public async Task GetAuditLog_EntryByUser_ReturnsUserName()
+    {
+        using var client = await _factory.CreateClient().SignInAsAsync("handler");
+        var id = (await client.CreateClaimAsync(ClaimRequests.ValidBody(null))).GetProperty("id").GetGuid();
+
+        var page = await client.GetFromJsonAsync<JsonElement>($"/api/claims/{id}/audit");
+        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/claims/{id}");
+
+        var created = page.GetProperty("items").EnumerateArray().Single(e => e.GetProperty("eventType").GetString() == "CLAIM_CREATED");
+        Assert.Equal("Claims Handler", created.GetProperty("createdByName").GetString());
+        Assert.All(
+            detail.GetProperty("recentAuditEntries").EnumerateArray(),
+            e => Assert.Equal("Claims Handler", e.GetProperty("createdByName").GetString()));
+    }
+
     [Fact]
     public async Task GetAuditLog_PageSizeOne_ReturnsOneEntryPerPage()
     {

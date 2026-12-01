@@ -1,0 +1,52 @@
+<section class="audit">
+  <header class="head">
+    <h2>{{ labels.title }}</h2>
+    <p class="note">{{ labels.readOnly }}</p>
+  </header>
+
+  @if (entries.hasValue()) {
+    @let result = entries.value();
+    @if (result.items.length > 0) {
+      <ol class="entries" [class.stale]="entries.isLoading()">
+        @for (entry of result.items; track entry.id) {
+          <li class="entry">
+            <time class="time" [attr.datetime]="entry.createdAt">{{
+              entry.createdAt | date: dateTimeFormat
+            }}</time>
+            <div class="body">
+              <span class="pill">{{ eventTypeLabel(entry.eventType) }}</span>
+              <p class="description">{{ entry.description }}</p>
+              <p class="meta">
+                {{ userName(entry) }}
+                @if (relatedLink(entry); as link) {
+                  ·
+                  <a
+                    routerLink="."
+                    [queryParams]="tabParams(link.tab)"
+                    queryParamsHandling="merge"
+                    [replaceUrl]="true"
+                    >{{ link.label }}</a
+                  >
+                }
+              </p>
+            </div>
+          </li>
+        }
+      </ol>
+    } @else {
+      <p class="empty">{{ labels.noEntries }}</p>
+    }
+
+    <mat-paginator
+      [class.hidden]="result.totalCount === 0"
+      [length]="result.totalCount"
+      [pageIndex]="page() - 1"
+      [pageSize]="pageSize()"
+      [pageSizeOptions]="pageSizeOptions"
+      [disabled]="entries.isLoading()"
+      (page)="changePage($event)"
+    />
+  } @else if (entries.isLoading()) {
+    <mat-spinner class="loading" [diameter]="spinnerDiameter" />
+  }
+</section>
