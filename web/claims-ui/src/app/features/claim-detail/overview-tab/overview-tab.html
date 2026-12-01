@@ -1,0 +1,41 @@
+<div class="overview">
+  <section class="card">
+    <header class="card-head">
+      <h2>{{ labels.lossEvent }}</h2>
+      <span class="severity" [attr.aria-label]="labels.severity">{{
+        severityLabels[claim().severity]
+      }}</span>
+    </header>
+    <dl class="facts">
+      <dt>{{ labels.lossDate }}</dt>
+      <dd>{{ claim().lossEvent.lossDate | date: dateTimeFormat }}</dd>
+      <dt>{{ labels.causeOfLoss }}</dt>
+      <dd>
+        {{ claim().lossEvent.causeOfLossCode }}
+        @if (claim().lossEvent.causeOfLossName; as name) {
+          · {{ name }}
+        }
+      </dd>
+      <dt>{{ labels.location }}</dt>
+      <dd>{{ claim().lossEvent.lossLocation ?? emptyValue }}</dd>
+      <dt>{{ labels.estimatedLoss }}</dt>
+      <dd>
+        @if (claim().lossEvent.estimatedLossAmount; as amount) {
+          {{ amount | money: claim().lossEvent.estimatedLossCurrency }}
+        } @else {
+          {{ emptyValue }}
+        }
+      </dd>
+      <dt>{{ labels.description }}</dt>
+      <dd class="description">{{ claim().lossEvent.lossDescription }}</dd>
+    </dl>
+  </section>
+
+  @if (!claim().policyId && !locked()) {
+    <app-link-policy class="card" [claimId]="claim().id" />
+  }
+
+  <app-validation-issues class="card" [claim]="claim()" />
+
+  <app-claim-notes class="card" [claim]="claim()" />
+</div>

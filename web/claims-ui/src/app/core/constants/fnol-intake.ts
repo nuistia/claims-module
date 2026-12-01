@@ -1,15 +1,11 @@
 /**
- * Field limits of the FNOL form. They mirror the API's (LossEvent, ClaimParty, ContactInfo,
- * ClaimRiskObject), so the form stops the user before the API would answer with a 422.
+ * Field limits of the FNOL form. They mirror the API's (LossEvent, ClaimRiskObject), so the form
+ * stops the user before the API would answer with a 422. The party limits are in parties.ts.
  */
 export const FnolLimits = {
   /** BR-C-07: at least 20 characters, surrounding spaces don't count. */
   lossDescriptionMinLength: 20,
   lossLocationMaxLength: 500,
-  nameMaxLength: 100,
-  companyNameMaxLength: 255,
-  emailMaxLength: 255,
-  phoneMaxLength: 50,
   assetDescriptionMaxLength: 500,
   assetReferenceMaxLength: 255,
 } as const;
@@ -62,19 +58,8 @@ export const FnolLabels = {
   lossLocation: 'Loss location',
   estimatedLoss: 'Estimated loss amount',
   optional: 'Optional',
-  amountNotNegative: 'The amount cannot be negative.',
-  tooLong: 'This is too long.',
   parties: 'Parties',
   addParty: 'Add party',
-  partyRole: 'Role',
-  partyType: 'Type',
-  firstName: 'First name',
-  lastName: 'Last name',
-  companyName: 'Company name',
-  email: 'Email',
-  phone: 'Phone',
-  required: 'Required.',
-  invalidEmail: 'Enter a valid email address.',
   noClaimant: 'Add at least one Claimant. A claim without one cannot be opened.',
   riskObjects: 'Risk objects',
   addRiskObject: 'Add risk object',
@@ -100,8 +85,6 @@ export const FnolLabels = {
   warningsMessage:
     'The claim will be saved as a Draft with these validation issues. You can resolve them later on the claim.',
   warningsConfirm: 'Create anyway',
-  invalidDate: 'Enter a valid date.',
-  invalidTime: 'Enter a valid time.',
   draftOpen: 'Save or cancel the open row first.',
   reviewParties: 'Parties',
   reviewRiskObjects: 'Risk objects',

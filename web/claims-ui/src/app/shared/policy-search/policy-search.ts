@@ -1,0 +1,40 @@
+import { inject } from '@angular/core';
+import {
+  Observable,
+  catchError,
+  debounceTime,
+  distinctUntilChanged,
+  filter,
+  map,
+  of,
+  switchMap,
+} from 'rxjs';
+import { Policy } from '../../api/models';
+import { PoliciesService } from '../../api/policies.service';
+import { PolicySearchDebounceMs } from '../../core/constants/fnol-intake';
+
+/**
+ * The policy typeahead (spec s.11.2), for an autocomplete whose control holds the typed text or
+ * the picked Policy. Each typed term, once the user pauses, searches the API; switchMap drops the
+ * answer of an older search, so the list always matches the latest text. A picked Policy is not
+ * searched. Call it in an injection context (a field initialiser), because it injects the service.
+ */
+export function policySearch(values: Observable<Policy | string | null>): Observable<Policy[]> {
+  const policies = inject(PoliciesService);
+  return values.pipe(
+    filter((value): value is string => typeof value === 'string'),
+    map((term) => term.trim()),
+    debounceTime(PolicySearchDebounceMs),
+    distinctUntilChanged(),
+    switchMap((term) =>
+      term.length === 0 ? of([]) : policies.search(term).pipe(catchError(() => of([]))),
+    ),
+  );
+}
+
+/** "POL-2024-001001 · Meridian Transport LLC" for a picked policy, the typed text otherwise. */
+export function displayPolicy(value: Policy | string | null): string {
+  return value && typeof value === 'object'
+    ? `${value.policyNumber} · ${value.clientName}`
+    : (value ?? '');
+}
