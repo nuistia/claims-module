@@ -1,10 +1,13 @@
-# Deploys ClaimsModule to Azure. Started by hand from the Actions tab (Run workflow).
+# Deploys ClaimsModule to Azure. Runs on every push to main (a release, decisions.md Z15) and can also be started by hand from
+# the Actions tab (Run workflow).
 # Signs in to Azure through OpenID Connect (no stored password): see docs/azure-setup.md.
 # The jobs run in the GitHub environment "production", which holds AZURE_CLIENT_ID, AZURE_TENANT_ID,
 # AZURE_SUBSCRIPTION_ID (variables) and JWT_SIGNING_KEY (secret).
 name: Deploy
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

@@ -55,7 +55,7 @@ All of it fits an Azure free account. When the portal offers Microsoft Defender,
 
 ## 3. First deployment
 
-12. Repository › Actions › **Deploy** › Run workflow (branch `dev`, or the branch being tested). GitHub shows the Run workflow button only once `deploy.yml` is on the default branch (`main`); before that, a run can only be started by a push trigger added to the workflow for the test.
+12. Repository › Actions › **Deploy** › Run workflow (pick `dev`, or the branch being tested). After this first run, every push to `main` deploys by itself, so the release PR from `dev` is the deploy; the button stays for a redeploy or a test from another branch.
 13. The first run creates every resource and takes about 7 minutes. The frontend is built and uploaded to the Static Web App in the same run (no token to copy: the workflow reads it with the deploy identity). Its log shows the API and frontend URLs at the end.
 14. If the sign-in to Azure fails with "No matching federated identity record found", add a second federated credential with the subject shown in the error (step 5).
 
