@@ -1,0 +1,112 @@
+@use 'tokens';
+
+.documents {
+  margin-top: tokens.$space-l;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: tokens.$space-s;
+
+  h2 {
+    margin: 0;
+    font: var(--mat-sys-title-medium);
+  }
+}
+
+// The native file input stays hidden; the Upload button opens it.
+.picker {
+  display: none;
+}
+
+.draft {
+  margin-bottom: tokens.$space-m;
+  padding: tokens.$space-m tokens.$space-m tokens.$space-xs;
+  border: tokens.$border-width dashed var(--mat-sys-outline-variant);
+  border-radius: tokens.$radius-l;
+}
+
+.file-name {
+  display: flex;
+  align-items: center;
+  gap: tokens.$space-s;
+  margin: 0 0 tokens.$space-m;
+  font-weight: tokens.$font-weight-medium;
+}
+
+.muted {
+  color: var(--mat-sys-on-surface-variant);
+  font-weight: normal;
+}
+
+.fields {
+  display: flex;
+  gap: tokens.$space-m;
+
+  .notes {
+    flex: 1;
+  }
+}
+
+.draft-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: tokens.$space-s;
+  margin-bottom: tokens.$space-s;
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-xs;
+  width: tokens.$upload-progress-width;
+  margin-right: auto;
+  color: var(--mat-sys-on-surface-variant);
+  font-size: tokens.$font-size-small;
+}
+
+table {
+  width: 100%;
+  overflow: hidden;
+  border: tokens.$border-width solid var(--mat-sys-outline-variant);
+  border-radius: tokens.$radius-l;
+  background: var(--mat-sys-surface-container-lowest);
+}
+
+.name {
+  word-break: break-word;
+}
+
+.number {
+  text-align: right;
+}
+
+.date,
+.number {
+  white-space: nowrap;
+}
+
+.actions {
+  text-align: right;
+}
+
+.stale {
+  opacity: tokens.$stale-opacity;
+}
+
+.empty {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.spinner {
+  display: inline-block;
+  margin-right: tokens.$space-s;
+  vertical-align: middle;
+}
+
+.loading {
+  margin: tokens.$space-l auto;
+}

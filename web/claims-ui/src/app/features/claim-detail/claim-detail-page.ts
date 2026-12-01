@@ -10,17 +10,19 @@ import { distinctUntilChanged, filter, map } from 'rxjs';
 import { AppPaths, NavigationStateKeys } from '../../core/constants/app-paths';
 import {
   ClaimDetailLabels,
-  ClaimDetailTab,
   ClaimDetailTabLabels,
   ClaimDetailTabParam,
   ClaimDetailTabs,
   DefaultClaimDetailTab,
 } from '../../core/constants/claim-detail';
+import { AuditTab } from './audit-tab/audit-tab';
 import { ClaimHeader } from './claim-header/claim-header';
 import { tabFromParam } from './claim-detail-rules';
 import { ClaimDetailState } from './claim-detail-state';
+import { DocumentsTab } from './documents-tab/documents-tab';
 import { OverviewTab } from './overview-tab/overview-tab';
 import { PartiesTab } from './parties-tab/parties-tab';
+import { ReservesTab } from './reserves-tab/reserves-tab';
 
 /** The dashboard, where Back goes when the claim was not opened from it (a link, a new claim). */
 const DashboardUrl = `/${AppPaths.claims}`;
@@ -28,7 +30,7 @@ const DashboardUrl = `/${AppPaths.claims}`;
 /**
  * The claim detail (spec s.11.3): the header, always visible, and five tabs. The claim id comes
  * from the route, the open tab from the `tab` query parameter, so a refresh or a shared link
- * opens the same tab. Reserves, Documents and Audit Log are placeholders until the next step.
+ * opens the same tab.
  */
 @Component({
   selector: 'app-claim-detail-page',
@@ -40,6 +42,9 @@ const DashboardUrl = `/${AppPaths.claims}`;
     ClaimHeader,
     OverviewTab,
     PartiesTab,
+    ReservesTab,
+    DocumentsTab,
+    AuditTab,
   ],
   providers: [ClaimDetailState],
   templateUrl: './claim-detail-page.html',
@@ -52,12 +57,6 @@ export class ClaimDetailPage {
 
   protected readonly labels = ClaimDetailLabels;
   protected readonly tabLabels = ClaimDetailTabLabels;
-  /** The tabs built in a later step. */
-  protected readonly placeholderTabs: readonly ClaimDetailTab[] = [
-    'reserves',
-    'documents',
-    'audit',
-  ];
 
   /** The dashboard URL the claim was opened from, with its filters (see ClaimsListPage). */
   private readonly _returnUrl = returnUrlFrom(inject(Location).getState());

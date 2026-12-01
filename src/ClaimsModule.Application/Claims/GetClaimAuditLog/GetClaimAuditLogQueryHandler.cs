@@ -42,6 +42,7 @@ internal sealed class GetClaimAuditLogQueryHandler : IQueryHandler<GetClaimAudit
             .Take(request.PageSize)
             .ProjectTo<AuditEntryDto>(_mapper.ConfigurationProvider)
             .ToListAsync(cancellationToken);
+        await AuditReadModel.FillUserNamesAsync(_readDb, items, cancellationToken);
 
         return new PagedResult<AuditEntryDto>(items, request.Page, request.PageSize, totalCount);
     }

@@ -1,0 +1,163 @@
+<section class="reserves">
+  <header class="head">
+    <h2>{{ labels.title }}</h2>
+    <span [matTooltip]="labels.noPolicy" [matTooltipDisabled]="!needsPolicy() || locked()">
+      <button
+        mat-stroked-button
+        type="button"
+        [disabled]="locked() || needsPolicy() || !reserves.hasValue()"
+        (click)="openPanel()"
+      >
+        <mat-icon>add</mat-icon>
+        {{ labels.addReserve }}
+      </button>
+    </span>
+  </header>
+
+  @if (reserves.hasValue()) {
+    @let data = reserves.value();
+    <p class="total">
+      {{ labels.total }} <strong>{{ data.totalReserves | money }}</strong>
+    </p>
+
+    <div class="cards" [class.stale]="reserves.isLoading()">
+      @for (card of cards(); track card.type) {
+        <article class="card">
+          <h3>{{ componentLabels[card.type] }}</h3>
+          <dl>
+            <dt>{{ labels.currentBalance }}</dt>
+            <dd class="balance">{{ card.summary?.currentAmount ?? 0 | money }}</dd>
+            <dt>{{ labels.pending }}</dt>
+            <dd class="pending" [class.has-pending]="(card.summary?.pendingAmount ?? 0) !== 0">
+              {{ card.summary?.pendingAmount ?? 0 | money }}
+            </dd>
+          </dl>
+        </article>
+      }
+    </div>
+
+    <h3 class="history-title">{{ labels.history }}</h3>
+    @if (data.transactions.length > 0) {
+      <table mat-table [dataSource]="data.transactions" [class.stale]="reserves.isLoading()">
+        <ng-container matColumnDef="date">
+          <th mat-header-cell *matHeaderCellDef>{{ labels.date }}</th>
+          <td mat-cell *matCellDef="let t" class="date">
+            {{ row(t).submittedAt | date: dateTimeFormat }}
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="type">
+          <th mat-header-cell *matHeaderCellDef>{{ labels.type }}</th>
+          <td mat-cell *matCellDef="let t">{{ row(t).transactionType }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="component">
+          <th mat-header-cell *matHeaderCellDef>{{ labels.component }}</th>
+          <td mat-cell *matCellDef="let t">{{ componentLabels[row(t).componentType] }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="amount">
+          <th mat-header-cell *matHeaderCellDef class="number">{{ labels.amount }}</th>
+          <td
+            mat-cell
+            *matCellDef="let t"
+            class="number amount"
+            [class.increase]="row(t).amount > 0"
+            [class.decrease]="row(t).amount < 0"
+          >
+            {{ row(t).amount | money: row(t).currency }}
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="status">
+          <th mat-header-cell *matHeaderCellDef>{{ labels.status }}</th>
+          <td mat-cell *matCellDef="let t">
+            <span
+              class="pill"
+              [class.pending]="row(t).approvalStatus === 'PendingApproval'"
+              [matTooltip]="row(t).rejectionReason ?? ''"
+              [matTooltipDisabled]="!row(t).rejectionReason"
+              >{{ approvalLabels[row(t).approvalStatus] }}</span
+            >
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="submittedBy">
+          <th mat-header-cell *matHeaderCellDef>{{ labels.submittedBy }}</th>
+          <td mat-cell *matCellDef="let t">{{ row(t).submittedByName ?? emptyValue }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="approvedBy">
+          <th mat-header-cell *matHeaderCellDef>{{ labels.approvedBy }}</th>
+          <td mat-cell *matCellDef="let t">{{ row(t).approvedByName ?? emptyValue }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="posting">
+          <th mat-header-cell *matHeaderCellDef>{{ labels.posting }}</th>
+          <td mat-cell *matCellDef="let t">
+            @if (row(t).postingStatus === 'NotApplicable') {
+              {{ emptyValue }}
+            } @else {
+              <span class="pill" [class.failed]="row(t).postingStatus === 'Failed'">{{
+                postingLabels[row(t).postingStatus]
+              }}</span>
+            }
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="actions">
+          <th mat-header-cell *matHeaderCellDef></th>
+          <td mat-cell *matCellDef="let t" class="actions">
+            @let tx = row(t);
+            @if (tx.approvalStatus === 'PendingApproval' && isApprover()) {
+              <span [matTooltip]="approvalHint(tx)" [matTooltipDisabled]="canApprove(tx)">
+                <button
+                  mat-button
+                  type="button"
+                  [disabled]="!canApprove(tx) || locked() || busy() !== null"
+                  (click)="approve(tx)"
+                >
+                  @if (busy() === tx.id) {
+                    <mat-spinner class="spinner" [diameter]="spinnerDiameter" />
+                  }
+                  {{ labels.approve }}
+                </button>
+                <button
+                  mat-button
+                  type="button"
+                  [disabled]="!canApprove(tx) || busy() !== null"
+                  (click)="reject(tx)"
+                >
+                  {{ labels.reject }}
+                </button>
+              </span>
+            }
+            @if (canRetract(tx)) {
+              <button mat-button type="button" [disabled]="busy() !== null" (click)="retract(tx)">
+                @if (busy() === tx.id) {
+                  <mat-spinner class="spinner" [diameter]="spinnerDiameter" />
+                }
+                {{ labels.retract }}
+              </button>
+            }
+            @if (tx.postingStatus === 'Failed') {
+              <button mat-button type="button" [disabled]="busy() !== null" (click)="retry(tx)">
+                @if (busy() === tx.id) {
+                  <mat-spinner class="spinner" [diameter]="spinnerDiameter" />
+                }
+                {{ labels.retry }}
+              </button>
+            }
+          </td>
+        </ng-container>
+
+        <tr mat-header-row *matHeaderRowDef="columns"></tr>
+        <tr mat-row *matRowDef="let t; columns: columns"></tr>
+      </table>
+    } @else {
+      <p class="empty">{{ labels.noTransactions }}</p>
+    }
+  } @else if (reserves.isLoading()) {
+    <mat-spinner class="loading" [diameter]="spinnerDiameter" />
+  }
+</section>

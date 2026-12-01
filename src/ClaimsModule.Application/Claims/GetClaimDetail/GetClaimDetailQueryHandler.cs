@@ -63,6 +63,7 @@ internal sealed class GetClaimDetailQueryHandler : IQueryHandler<GetClaimDetailQ
             .Take(RecentAuditEntryCount)
             .ProjectTo<AuditEntryDto>(_mapper.ConfigurationProvider)
             .ToListAsync(cancellationToken);
+        await AuditReadModel.FillUserNamesAsync(_readDb, claim.RecentAuditEntries, cancellationToken);
 
         claim.LossEvent.CauseOfLossName = await _readDb.CauseOfLossCodes
             .Where(c => c.Code == claim.LossEvent.CauseOfLossCode)

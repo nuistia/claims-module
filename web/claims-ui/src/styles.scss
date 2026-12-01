@@ -31,3 +31,9 @@ h2 {
   font: var(--mat-sys-title-large);
   font-weight: tokens.$font-weight-heading;
 }
+
+// The Add Reserve slide-in panel (ReservesTab): a dialog docked to the right edge, full height,
+// with only its left corners rounded.
+.side-panel .mat-mdc-dialog-surface {
+  border-radius: tokens.$radius-l 0 0 tokens.$radius-l;
+}

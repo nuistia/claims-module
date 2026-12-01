@@ -25,13 +25,8 @@
   margin-top: tokens.$space-l;
 }
 
-.placeholder,
 .not-found p {
   color: var(--mat-sys-on-surface-variant);
-}
-
-.placeholder {
-  margin: tokens.$space-l 0;
 }
 
 .not-found {

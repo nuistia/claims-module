@@ -1,0 +1,81 @@
+@use 'tokens';
+
+// The panel slides in from the right; the dialog's own animation is off (ReservesTab).
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  animation: slide-in tokens.$panel-slide-duration ease-out;
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host {
+    animation: none;
+  }
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: tokens.$space-s;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.fields {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: tokens.$space-m;
+  // The dialog content's own height cap doesn't fit a full-height panel.
+  max-height: none;
+}
+
+.reverse-note {
+  margin: 0;
+}
+
+// Spec s.8: the aggregate check is a Warning, shown in the amber signal colour like the indicator.
+.limit-warning {
+  align-self: flex-start;
+  margin: 0;
+  padding: tokens.$space-xs tokens.$space-s;
+  border-radius: tokens.$radius-s;
+  background: var(--signal-warning-surface);
+  color: var(--signal-warning);
+  font-size: tokens.$font-size-small;
+  font-weight: tokens.$font-weight-medium;
+}
+
+.override {
+  margin-top: tokens.$space-s;
+  padding-top: tokens.$space-m;
+  border-top: tokens.$border-width solid var(--mat-sys-outline-variant);
+
+  h3 {
+    margin: 0;
+    font: var(--mat-sys-title-small);
+  }
+
+  p {
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.spinner {
+  display: inline-block;
+  margin-right: tokens.$space-s;
+  vertical-align: middle;
+}
