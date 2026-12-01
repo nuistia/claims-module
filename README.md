@@ -10,7 +10,8 @@ A vertical slice of an insurance Claims Management system, built as a technical 
 | API + Swagger (Azure) | https://app-claimsmodule-api-ihol6m.azurewebsites.net (Swagger at `/swagger`) |
 | Test users | `handler`, `supervisor`, `manager`: pick one from the menu in the header, no password |
 | Architecture | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| AI workflow report | [AI-WORKFLOW.md](AI-WORKFLOW.md); the AI conversation history is provided with the submission |
+| AI workflow report | [AI-WORKFLOW.md](AI-WORKFLOW.md) |
+| AI chat history | https://drive.google.com/drive/folders/1kShv28xqYS2v3b30tihHo5vfPO0kevjX?usp=sharing |
 
 ---
 
