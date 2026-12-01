@@ -35,6 +35,7 @@ ClaimsModule.sln
 ├── infra/                              # Bicep: main.bicep, main.bicepparam, modules/ (SQL, storage, Static Web App, App Service)
 ├── .github/workflows/ci.yml            # Build (warnings as errors), .NET tests and the Angular lint/format/test/build on every pull request and push to dev/main
 ├── .github/workflows/deploy.yml        # Deploy to Azure on push to main, or by hand: Bicep, EF migrations, API, frontend
+├── AI-WORKFLOW.md                      # AI workflow report: tools, prompts, corrections
 ├── docs/                               # decisions.md (decision log), ai-corrections.md, azure-setup.md (one-time Azure setup)
 ├── docker-compose.yml                  # Local SQL Server 2022 (sa password in the git-ignored .env; decisions.md D21)
 └── .config/dotnet-tools.json           # Pinned dotnet-ef 9.0.9
