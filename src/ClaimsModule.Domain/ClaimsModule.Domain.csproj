@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <!-- INotification only, so domain events can be published by MediatR without Domain referencing MediatR itself. -->
+    <PackageReference Include="MediatR.Contracts" Version="2.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lets the unit tests call internal aggregate members such as ReserveComponent.AppendTransaction. -->
+    <InternalsVisibleTo Include="ClaimsModule.Domain.Tests" />
+  </ItemGroup>
+
+</Project>

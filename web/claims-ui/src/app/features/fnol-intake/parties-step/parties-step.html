@@ -1,0 +1,146 @@
+<section class="section">
+  <header class="section-head">
+    <h3>{{ labels.parties }}</h3>
+    @if (partyDraft.disabled) {
+      <button mat-stroked-button type="button" (click)="addParty()">
+        <mat-icon>add</mat-icon>
+        {{ labels.addParty }}
+      </button>
+    }
+  </header>
+
+  <div class="cards">
+    @for (party of parties.controls; track party; let i = $index) {
+      <article class="card">
+        <div class="card-body">
+          <span class="card-title">{{ partyName(party.value) }}</span>
+          <span class="card-meta"
+            >{{ partyRoleLabels[party.value.role!] }} ·
+            {{ partyTypeLabels[party.value.type!] }}</span
+          >
+          @if (contactLine(party.value.email, party.value.phone); as contact) {
+            <span class="card-meta">{{ contact }}</span>
+          }
+          @for (message of serverErrorMessages(party); track $index) {
+            <span class="card-error">{{ message }}</span>
+          }
+        </div>
+        <button
+          mat-icon-button
+          type="button"
+          [attr.aria-label]="labels.remove"
+          (click)="removeParty(i)"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      </article>
+    } @empty {
+      @if (partyDraft.disabled) {
+        <p class="empty">{{ labels.noItems }}</p>
+      }
+    }
+  </div>
+
+  @if (partyDraft.enabled) {
+    <form class="draft" [formGroup]="partyDraft" (ngSubmit)="saveParty()">
+      <app-party-fields [form]="partyDraft" />
+
+      <div class="draft-actions">
+        <button mat-button type="button" (click)="cancelParty()">{{ labels.cancel }}</button>
+        <button mat-flat-button type="submit">{{ labels.save }}</button>
+      </div>
+    </form>
+  }
+
+  @if (!hasClaimant()) {
+    <p class="advice" role="status">{{ labels.noClaimant }}</p>
+  }
+</section>
+
+<section class="section">
+  <header class="section-head">
+    <h3>{{ labels.riskObjects }}</h3>
+    @if (riskObjectDraft.disabled) {
+      <button mat-stroked-button type="button" (click)="addRiskObject()">
+        <mat-icon>add</mat-icon>
+        {{ labels.addRiskObject }}
+      </button>
+    }
+  </header>
+
+  <div class="cards">
+    @for (riskObject of riskObjects.controls; track riskObject; let i = $index) {
+      <article class="card">
+        <div class="card-body">
+          <span class="card-title">{{ riskObject.value.assetDescription }}</span>
+          <span class="card-meta"
+            >{{ assetTypeLabels[riskObject.value.assetType!] }}
+            @if (riskObject.value.assetReference) {
+              · {{ riskObject.value.assetReference }}
+            }
+          </span>
+          @if (riskObject.value.damageDescription) {
+            <span class="card-meta">{{ riskObject.value.damageDescription }}</span>
+          }
+          @for (message of serverErrorMessages(riskObject); track $index) {
+            <span class="card-error">{{ message }}</span>
+          }
+        </div>
+        <button
+          mat-icon-button
+          type="button"
+          [attr.aria-label]="labels.remove"
+          (click)="removeRiskObject(i)"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      </article>
+    } @empty {
+      @if (riskObjectDraft.disabled) {
+        <p class="empty">{{ labels.noItems }}</p>
+      }
+    }
+  </div>
+
+  @if (riskObjectDraft.enabled) {
+    <form class="draft" [formGroup]="riskObjectDraft" (ngSubmit)="saveRiskObject()">
+      <div class="row">
+        <mat-form-field appearance="outline">
+          <mat-label>{{ labels.assetType }}</mat-label>
+          <mat-select formControlName="assetType">
+            @for (assetType of assetTypes; track assetType) {
+              <mat-option [value]="assetType">{{ assetTypeLabels[assetType] }}</mat-option>
+            }
+          </mat-select>
+          <mat-error>{{ fieldError(riskObjectDraft.controls.assetType) }}</mat-error>
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="grow">
+          <mat-label>{{ labels.assetDescription }}</mat-label>
+          <input matInput formControlName="assetDescription" />
+          <mat-error>{{ fieldError(riskObjectDraft.controls.assetDescription) }}</mat-error>
+        </mat-form-field>
+      </div>
+
+      <div class="row">
+        <mat-form-field appearance="outline" class="grow">
+          <mat-label>{{ labels.damageDescription }}</mat-label>
+          <input matInput formControlName="damageDescription" />
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>{{ labels.assetReference }}</mat-label>
+          <input matInput formControlName="assetReference" />
+          <mat-error>{{ fieldError(riskObjectDraft.controls.assetReference) }}</mat-error>
+        </mat-form-field>
+      </div>
+
+      <div class="draft-actions">
+        <button mat-button type="button" (click)="cancelRiskObject()">{{ labels.cancel }}</button>
+        <button mat-flat-button type="submit">{{ labels.save }}</button>
+      </div>
+    </form>
+  }
+
+  @if (riskObjects.length === 0) {
+    <p class="advice" role="status">{{ labels.noRiskObjects }}</p>
+  }
+</section>

@@ -1,0 +1,154 @@
+## ---------------------------------------------------------------
+## ClaimsModule .gitignore
+## Covers: Visual Studio, JetBrains Rider, .NET build output,
+## secrets and private files. Angular/Node rules are in web/claims-ui/.gitignore.
+## ---------------------------------------------------------------
+
+## ===== Private files (never commit) =====
+# Assessment documents are confidential ("for candidate use only")
+*.docx
+private/
+# Local configuration and secrets
+appsettings.*.local.json
+appsettings.Local.json
+*.env
+.env
+.env.*
+!.env.example
+secrets.json
+*.pfx
+*.p12
+*.pem
+*.key
+*.publishsettings
+*.azurePubxml
+*.pubxml
+!*.pubxml.example
+# Local document storage fallback (LocalFileSystem provider)
+uploads/
+
+## ===== .NET build output =====
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+[Ww][Ii][Nn]32/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Ll]og/
+[Ll]ogs/
+artifacts/
+publish/
+*.nupkg
+*.snupkg
+.nuget/packages/
+project.lock.json
+project.fragment.lock.json
+*.nuget.props
+*.nuget.targets
+
+## ===== Test results and coverage =====
+[Tt]est[Rr]esult*/
+[Bb]uild[Ll]og.*
+*.trx
+*.coverage
+*.coveragexml
+coverage*.json
+coverage*.xml
+coverage*.info
+TestResults/
+.testcontainers/
+
+## ===== Visual Studio =====
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.userprefs
+*.rsuser
+*.ncb
+*.aps
+*.opendb
+*.VC.db
+*.VC.VC.opendb
+*.cachefile
+*.psess
+*.vsp
+*.vspx
+*.sap
+*.vspscc
+*.vssscc
+*_i.c
+*_p.c
+*_h.h
+*.ilk
+*.meta
+*.obj
+*.iobj
+*.pch
+*.pdb
+*.ipdb
+*.pgc
+*.pgd
+*.rsp
+*.sbr
+*.tlb
+*.tli
+*.tlh
+*.tmp
+*.tmp_proj
+*_wpftmp.csproj
+*.log
+*.tlog
+*.vspscc
+*.svclog
+ipch/
+.localhistory/
+*.DotSettings.user
+_ReSharper*/
+*.[Rr]e[Ss]harper
+.vshistory/
+# Visual Studio Code (settings are personal; shared ones can be force-added)
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+# Launch settings stay in git (they hold no secrets); user overrides do not
+**/Properties/launchSettings.*.json
+ServiceDependencies/
+*.dbmdl
+*.dbproj.schemaview
+*.jfm
+*.mdf
+*.ldf
+*.ndf
+
+## ===== JetBrains Rider =====
+.idea/
+*.sln.iml
+*.iml
+.idea_modules/
+out/
+# Rider shared settings live in *.DotSettings and stay in git;
+# personal ones (*.DotSettings.user) are ignored above.
+
+## ===== Azure tooling =====
+.azure/
+*.azurite/
+__azurite_db_*.json
+__blobstorage__/
+__queuestorage__/
+
+## ===== OS files =====
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/

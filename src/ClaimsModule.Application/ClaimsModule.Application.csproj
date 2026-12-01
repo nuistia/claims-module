@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <!-- 12.x is the last Apache-2.0 licensed MediatR line. -->
+    <PackageReference Include="MediatR" Version="12.4.1" />
+    <!-- 15.x needs a licence key (a free Community key; decisions.md A21). 14.x has known high-severity advisories. -->
+    <PackageReference Include="AutoMapper" Version="15.1.4" />
+    <PackageReference Include="FluentValidation" Version="12.1.1" />
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.1" />
+    <!-- Queries run LINQ through IReadDbContext and need EF Core's async operators (ToListAsync, CountAsync). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.9" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.9" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lets the unit tests reach the internal behaviours and event handlers. -->
+    <InternalsVisibleTo Include="ClaimsModule.Application.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ClaimsModule.Domain\ClaimsModule.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

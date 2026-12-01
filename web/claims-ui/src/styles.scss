@@ -1,0 +1,39 @@
+@use 'styles/snackbar';
+@use 'styles/theme';
+@use 'styles/tokens';
+
+@include theme.apply;
+@include snackbar.apply;
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  min-width: tokens.$layout-min-width;
+  font: var(--mat-sys-body-medium);
+  background: var(--mat-sys-background);
+  color: var(--mat-sys-on-surface);
+  -webkit-font-smoothing: antialiased;
+}
+
+// Titles use the serif heading font through Material's headline and title type scale.
+h1 {
+  margin: 0 0 tokens.$space-l;
+  font: var(--mat-sys-headline-medium);
+  font-weight: tokens.$font-weight-heading;
+}
+
+h2 {
+  margin: 0 0 tokens.$space-m;
+  font: var(--mat-sys-title-large);
+  font-weight: tokens.$font-weight-heading;
+}
+
+// The Add Reserve slide-in panel (ReservesTab): a dialog docked to the right edge, full height,
+// with only its left corners rounded.
+.side-panel .mat-mdc-dialog-surface {
+  border-radius: tokens.$radius-l 0 0 tokens.$radius-l;
+}

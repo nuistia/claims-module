@@ -1,0 +1,29 @@
+@use 'tokens';
+
+h3 {
+  margin: 0 0 tokens.$space-s;
+  font: var(--mat-sys-title-medium);
+}
+
+.summary {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: tokens.$space-s 0;
+    border-bottom: tokens.$border-width solid var(--mat-sys-outline-variant);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  th {
+    width: tokens.$fnol-review-label-width;
+    color: var(--mat-sys-on-surface-variant);
+    font-weight: normal;
+  }
+}
+
+.pre {
+  white-space: pre-wrap;
+}

@@ -1,0 +1,12 @@
+@use 'tokens';
+
+.sla {
+  display: inline-block;
+  padding: tokens.$space-xxs tokens.$space-s;
+  border-radius: tokens.$radius-pill;
+  background: var(--signal-warning-surface);
+  color: var(--signal-warning);
+  font-size: tokens.$font-size-small;
+  line-height: tokens.$line-height-badge;
+  white-space: nowrap;
+}

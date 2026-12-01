@@ -1,0 +1,76 @@
+<header class="header">
+  <div class="title-row">
+    <h1 class="claim-number">{{ claim().claimNumber }}</h1>
+    <button
+      mat-icon-button
+      type="button"
+      class="copy"
+      [attr.aria-label]="labels.copy"
+      [matTooltip]="labels.copy"
+      (click)="copyNumber()"
+    >
+      <mat-icon>content_copy</mat-icon>
+    </button>
+    <app-status-badge [status]="claim().status" />
+    @if (claim().isSlaBreached) {
+      <app-sla-marker />
+    }
+
+    <span
+      class="status-action"
+      [matTooltip]="labels.noNextStatus"
+      [matTooltipDisabled]="options().length > 0"
+    >
+      <button
+        mat-flat-button
+        type="button"
+        [matMenuTriggerFor]="statusMenu"
+        [disabled]="changing() || options().length === 0"
+      >
+        @if (changing()) {
+          <mat-spinner class="spinner" [diameter]="spinnerDiameter" />
+        }
+        {{ labels.changeStatus }}
+        <mat-icon iconPositionEnd>arrow_drop_down</mat-icon>
+      </button>
+    </span>
+    <mat-menu #statusMenu="matMenu" xPosition="before">
+      @for (option of options(); track option.status) {
+        <button
+          mat-menu-item
+          type="button"
+          [disabled]="!option.allowed"
+          (click)="changeStatus(option.status)"
+        >
+          <span>{{ actionLabels[option.status] }}</span>
+          @if (!option.allowed) {
+            <span class="menu-hint">{{ roleRequiredLabel(option.requiredRole) }}</span>
+          }
+        </button>
+      }
+    </mat-menu>
+  </div>
+
+  <dl class="facts">
+    <div>
+      <dt>{{ labels.policy }}</dt>
+      <dd>{{ claim().policyNumber ?? labels.noPolicy }}</dd>
+    </div>
+    <div>
+      <dt>{{ labels.client }}</dt>
+      <dd>{{ claim().clientName ?? emptyValue }}</dd>
+    </div>
+    <div>
+      <dt>{{ labels.lossDate }}</dt>
+      <dd>{{ claim().lossEvent.lossDate | date: dateTimeFormat }}</dd>
+    </div>
+    <div>
+      <dt>{{ labels.causeOfLoss }}</dt>
+      <dd>{{ claim().lossEvent.causeOfLossName ?? claim().lossEvent.causeOfLossCode }}</dd>
+    </div>
+    <div>
+      <dt>{{ labels.handler }}</dt>
+      <dd>{{ claim().assignedHandlerName ?? labels.unassigned }}</dd>
+    </div>
+  </dl>
+</header>

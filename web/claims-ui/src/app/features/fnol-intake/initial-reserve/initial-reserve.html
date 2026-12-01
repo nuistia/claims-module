@@ -1,0 +1,32 @@
+<section class="reserve" [class.disabled]="needsPolicy()">
+  <h3>{{ labels.initialReserve }}</h3>
+
+  @if (needsPolicy()) {
+    <p class="note">{{ labels.reserveNeedsPolicy }}</p>
+  }
+
+  <div class="row" [formGroup]="form">
+    <mat-form-field appearance="outline">
+      <mat-label>{{ labels.reserveComponent }}</mat-label>
+      <mat-select formControlName="component" (selectionChange)="componentChanged()">
+        <mat-option [value]="null">{{ labels.noReserve }}</mat-option>
+        @for (component of components; track component) {
+          <mat-option [value]="component">{{ componentLabels[component] }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>{{ labels.reserveAmount }}</mat-label>
+      <span matTextPrefix>$&nbsp;</span>
+      <input matInput type="number" formControlName="amount" />
+      <mat-error>{{
+        fieldError(form.controls.amount, { required: labels.reserveAmountRequired })
+      }}</mat-error>
+    </mat-form-field>
+
+    @if (component()) {
+      <app-authority-indicator class="indicator" [amount]="amount()" />
+    }
+  </div>
+</section>

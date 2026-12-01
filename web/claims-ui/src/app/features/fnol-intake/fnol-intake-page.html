@@ -1,0 +1,63 @@
+<h1>{{ labels.title }}</h1>
+
+<section class="form-card">
+  <mat-stepper linear #stepper>
+    <mat-step [stepControl]="state.lossDetails" [label]="labels.stepLossDetails">
+      <ng-container *ngTemplateOutlet="stepMessages; context: { $implicit: steps.lossDetails }" />
+      <app-loss-details-step />
+      <div class="actions">
+        <button mat-flat-button type="button" matStepperNext>{{ labels.next }}</button>
+      </div>
+    </mat-step>
+
+    <mat-step [stepControl]="state.partiesAndRisks" [label]="labels.stepPartiesAndRisks">
+      <ng-container
+        *ngTemplateOutlet="stepMessages; context: { $implicit: steps.partiesAndRisks }"
+      />
+      <app-parties-step />
+      <div class="actions">
+        @if (draftOpen()) {
+          <span class="hint">{{ labels.draftOpen }}</span>
+        }
+        <button mat-button type="button" matStepperPrevious>{{ labels.back }}</button>
+        <button mat-flat-button type="button" matStepperNext>{{ labels.next }}</button>
+      </div>
+    </mat-step>
+
+    <mat-step [label]="labels.stepReserveAndReview">
+      <ng-container
+        *ngTemplateOutlet="stepMessages; context: { $implicit: steps.reserveAndReview }"
+      />
+      <app-initial-reserve />
+      <app-review-summary class="review" />
+      <div class="actions">
+        <button mat-button type="button" matStepperPrevious [disabled]="creating()">
+          {{ labels.back }}
+        </button>
+        <button
+          mat-flat-button
+          type="button"
+          [disabled]="creating() || !state.canCreate()"
+          (click)="create()"
+        >
+          @if (creating()) {
+            <mat-spinner class="spinner" [diameter]="spinnerDiameter" />
+          }
+          {{ labels.createClaim }}
+        </button>
+      </div>
+    </mat-step>
+  </mat-stepper>
+</section>
+
+<ng-template #stepMessages let-step>
+  @if (state.stepMessages()[step]; as messages) {
+    @if (messages.length > 0) {
+      <ul class="step-errors" role="alert">
+        @for (message of messages; track $index) {
+          <li>{{ message }}</li>
+        }
+      </ul>
+    }
+  }
+</ng-template>

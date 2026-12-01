@@ -1,0 +1,101 @@
+<header class="head">
+  <h2 mat-dialog-title>{{ labels.panelTitle }}</h2>
+  <button mat-icon-button type="button" mat-dialog-close [attr.aria-label]="labels.cancel">
+    <mat-icon>close</mat-icon>
+  </button>
+</header>
+
+<form class="body" [formGroup]="form" (ngSubmit)="submit()">
+  <mat-dialog-content class="fields">
+    <mat-form-field appearance="outline">
+      <mat-label>{{ labels.transactionType }}</mat-label>
+      <mat-select formControlName="transactionType">
+        @for (type of types; track type) {
+          <mat-option [value]="type">{{ typeLabels[type] }}</mat-option>
+        }
+      </mat-select>
+      <mat-hint>{{ typeHints[form.controls.transactionType.value] }}</mat-hint>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>{{ labels.component }}</mat-label>
+      <mat-select formControlName="component" required>
+        @for (component of componentTypes; track component) {
+          <mat-option [value]="component">{{ componentLabels[component] }}</mat-option>
+        }
+      </mat-select>
+      @if (selected(); as summary) {
+        <mat-hint
+          >{{ labels.currentBalance }}:
+          {{ summary.currentAmount | money: summary.currency }}</mat-hint
+        >
+      }
+      <mat-error>{{ fieldError(form.controls.component) }}</mat-error>
+    </mat-form-field>
+
+    @if (isReverse()) {
+      <p class="reverse-note">
+        {{ labels.reverseAmount }}
+        <strong>{{ selected()?.currentAmount ?? 0 | money }}</strong>
+      </p>
+    } @else {
+      <mat-form-field appearance="outline">
+        <mat-label>{{ labels.amount }}</mat-label>
+        <span matTextPrefix>$&nbsp;</span>
+        <input matInput type="number" formControlName="amount" required />
+        <mat-error>{{ fieldError(form.controls.amount, amountErrors) }}</mat-error>
+      </mat-form-field>
+    }
+
+    <app-authority-indicator class="indicator" [amount]="bookedAmount()" />
+    @if (limitWarning(); as warning) {
+      <p class="limit-warning" role="status">⚠ {{ warning }}</p>
+    }
+
+    <mat-form-field appearance="outline">
+      <mat-label>{{ labels.reason }}</mat-label>
+      <textarea
+        matInput
+        formControlName="changeReason"
+        required
+        [maxlength]="limits.changeReasonMaxLength"
+      ></textarea>
+      <mat-hint align="end">{{
+        lengthCounter(form.controls.changeReason.value.length, limits.changeReasonMaxLength)
+      }}</mat-hint>
+      <mat-error>{{ fieldError(form.controls.changeReason) }}</mat-error>
+    </mat-form-field>
+
+    @if (data.canSetOverride) {
+      <section class="override">
+        <h3>{{ labels.limitOverride }}</h3>
+        <p>{{ overrideOn() ? labels.limitOverrideOn : labels.limitOverrideOff }}</p>
+        @if (!overrideOn()) {
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="settingOverride()"
+            (click)="setOverride()"
+          >
+            @if (settingOverride()) {
+              <mat-spinner class="spinner" [diameter]="spinnerDiameter" />
+            }
+            {{ labels.setOverride }}
+          </button>
+        }
+      </section>
+    }
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end">
+    <button mat-button type="button" mat-dialog-close [disabled]="saving()">
+      {{ labels.cancel }}
+    </button>
+    <button mat-flat-button type="submit" [disabled]="saving()">
+      @if (saving()) {
+        <mat-spinner class="spinner" [diameter]="spinnerDiameter" />
+      }
+      {{ labels.submit }}
+    </button>
+  </mat-dialog-actions>
+</form>

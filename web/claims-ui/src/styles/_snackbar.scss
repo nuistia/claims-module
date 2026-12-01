@@ -1,0 +1,35 @@
+@use '@angular/material' as mat;
+
+// Snackbar severities (spec s.11.4: "with appropriate severity"). NotificationService adds one of
+// these panel classes; info keeps Material's default inverse colours.
+@mixin apply {
+  .snackbar-success {
+    @include mat.snack-bar-overrides(
+      (
+        container-color: var(--signal-success-surface),
+        supporting-text-color: var(--signal-success),
+        button-color: var(--signal-success),
+      )
+    );
+  }
+
+  .snackbar-warning {
+    @include mat.snack-bar-overrides(
+      (
+        container-color: var(--signal-warning-surface),
+        supporting-text-color: var(--signal-warning),
+        button-color: var(--signal-warning),
+      )
+    );
+  }
+
+  .snackbar-error {
+    @include mat.snack-bar-overrides(
+      (
+        container-color: var(--signal-danger-surface),
+        supporting-text-color: var(--signal-danger),
+        button-color: var(--signal-danger),
+      )
+    );
+  }
+}

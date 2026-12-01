@@ -1,0 +1,148 @@
+@use 'tokens';
+
+.reserves {
+  margin-top: tokens.$space-l;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: tokens.$space-s;
+
+  h2 {
+    margin: 0;
+    font: var(--mat-sys-title-medium);
+  }
+}
+
+.total {
+  margin: 0 0 tokens.$space-m;
+  color: var(--mat-sys-on-surface-variant);
+
+  strong {
+    color: var(--mat-sys-on-surface);
+  }
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(tokens.$reserve-card-columns, minmax(0, 1fr));
+  gap: tokens.$space-m;
+  margin-bottom: tokens.$space-l;
+}
+
+.card {
+  padding: tokens.$space-m;
+  border: tokens.$border-width solid var(--mat-sys-outline-variant);
+  border-radius: tokens.$radius-l;
+  background: var(--mat-sys-surface-container-lowest);
+
+  h3 {
+    margin: 0 0 tokens.$space-s;
+    font: var(--mat-sys-title-small);
+  }
+
+  dl {
+    margin: 0;
+  }
+
+  dt {
+    color: var(--mat-sys-on-surface-variant);
+    font-size: tokens.$font-size-small;
+  }
+
+  dd {
+    margin: 0 0 tokens.$space-s;
+  }
+
+  dd:last-child {
+    margin-bottom: 0;
+  }
+}
+
+.balance {
+  font: var(--mat-sys-title-medium);
+}
+
+// Spec s.11.3: the pending amount is amber while a transaction waits for approval.
+.pending.has-pending {
+  color: var(--signal-warning);
+  font-weight: tokens.$font-weight-medium;
+}
+
+.history-title {
+  margin: 0 0 tokens.$space-s;
+  font: var(--mat-sys-title-small);
+}
+
+table {
+  width: 100%;
+  overflow: hidden;
+  border: tokens.$border-width solid var(--mat-sys-outline-variant);
+  border-radius: tokens.$radius-l;
+  background: var(--mat-sys-surface-container-lowest);
+}
+
+.number {
+  text-align: right;
+}
+
+.date,
+.number {
+  white-space: nowrap;
+}
+
+// Spec s.11.3: green for an increase, red for a decrease.
+.amount.increase {
+  color: var(--signal-success);
+}
+
+.amount.decrease {
+  color: var(--signal-danger);
+}
+
+// Status and GL posting badges: neutral, amber while pending approval (spec s.11.3), red for a
+// failed posting, which has the Retry action.
+.pill {
+  padding: tokens.$space-xxs tokens.$space-s;
+  border-radius: tokens.$radius-pill;
+  background: var(--mat-sys-surface-container-high);
+  font-size: tokens.$font-size-small;
+  font-weight: tokens.$font-weight-medium;
+  line-height: tokens.$line-height-badge;
+  white-space: nowrap;
+
+  &.pending {
+    background: var(--signal-warning-surface);
+    color: var(--signal-warning);
+  }
+
+  &.failed {
+    background: var(--signal-danger-surface);
+    color: var(--signal-danger);
+  }
+}
+
+.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.stale {
+  opacity: tokens.$stale-opacity;
+}
+
+.empty {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.spinner {
+  display: inline-block;
+  margin-right: tokens.$space-s;
+  vertical-align: middle;
+}
+
+.loading {
+  margin: tokens.$space-l auto;
+}

@@ -1,0 +1,25 @@
+<h2>{{ labels.linkPolicy }}</h2>
+<p class="hint">{{ labels.linkPolicyHint }}</p>
+<div class="row">
+  <mat-form-field appearance="outline" class="search">
+    <mat-label>{{ labels.linkPolicySearch }}</mat-label>
+    <input matInput [formControl]="policy" [matAutocomplete]="policyList" autocomplete="off" />
+    <mat-autocomplete #policyList [displayWith]="displayPolicy">
+      @for (option of options(); track option.id) {
+        <mat-option [value]="option">
+          <span class="option-main">{{ option.policyNumber }}</span>
+          <span class="option-sub">{{ option.clientName }}</span>
+        </mat-option>
+      }
+    </mat-autocomplete>
+    @if (!picked() && policy.value) {
+      <mat-hint>{{ labels.pickPolicy }}</mat-hint>
+    }
+  </mat-form-field>
+  <button mat-flat-button type="button" [disabled]="!picked() || linking()" (click)="link()">
+    @if (linking()) {
+      <mat-spinner class="spinner" [diameter]="spinnerDiameter" />
+    }
+    {{ labels.linkPolicy }}
+  </button>
+</div>

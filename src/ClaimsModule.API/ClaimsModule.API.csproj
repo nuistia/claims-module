@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <!-- Local secrets (the ClaimsDb connection string, the JWT signing key) live outside the repo.
+         ClaimsModule.Persistence uses the same id, so `dotnet ef` reads the same secrets as the API. -->
+    <UserSecretsId>79ceba7c-8964-41af-bf79-e9eb7dbca9e1</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="9.0.9" />
+    <!-- Lifts JwtBearer's IdentityModel packages to 8.14.0, the version AutoMapper 15 brings in, so they all match. -->
+    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.14.0" />
+    <!-- Design-time only: lets `dotnet ef` use the API as the startup project. Not shipped with the app. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.9">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <!-- 9.x is the last line on Microsoft.OpenApi 1.x, which .NET 9's JwtBearer and MVC packages use. -->
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="9.0.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lets the integration tests call internal API classes, such as the exception handler, directly. -->
+    <InternalsVisibleTo Include="ClaimsModule.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ClaimsModule.Application\ClaimsModule.Application.csproj" />
+    <ProjectReference Include="..\..\src\ClaimsModule.Infrastructure\ClaimsModule.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\ClaimsModule.Persistence\ClaimsModule.Persistence.csproj" />
+  </ItemGroup>
+
+</Project>

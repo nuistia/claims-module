@@ -1,0 +1,56 @@
+<div class="page">
+  <button mat-button type="button" class="back" (click)="back()">
+    <mat-icon>arrow_back</mat-icon>
+    {{ labels.back }}
+  </button>
+
+  @if (state.notFound()) {
+    <section class="not-found">
+      <h1>{{ labels.notFound }}</h1>
+      <p>{{ labels.notFoundMessage }}</p>
+    </section>
+  } @else if (state.claim(); as claim) {
+    <!-- Kept in the layout while reloading, so the screen doesn't jump. -->
+    <mat-progress-bar class="progress" mode="indeterminate" [class.hidden]="!state.loading()" />
+
+    <app-claim-header [claim]="claim" />
+
+    @if (state.locked()) {
+      <p class="locked" role="status">{{ labels.locked }}</p>
+    }
+
+    <mat-tab-group
+      class="tabs"
+      [selectedIndex]="tabIndex()"
+      (selectedIndexChange)="selectTab($event)"
+    >
+      <mat-tab [label]="tabLabels.overview">
+        <ng-template matTabContent>
+          <app-overview-tab [claim]="claim" />
+        </ng-template>
+      </mat-tab>
+      <mat-tab [label]="tabLabels.parties">
+        <ng-template matTabContent>
+          <app-parties-tab [claim]="claim" />
+        </ng-template>
+      </mat-tab>
+      <mat-tab [label]="tabLabels.reserves">
+        <ng-template matTabContent>
+          <app-reserves-tab [claim]="claim" />
+        </ng-template>
+      </mat-tab>
+      <mat-tab [label]="tabLabels.documents">
+        <ng-template matTabContent>
+          <app-documents-tab [claim]="claim" />
+        </ng-template>
+      </mat-tab>
+      <mat-tab [label]="tabLabels.audit">
+        <ng-template matTabContent>
+          <app-audit-tab [claim]="claim" />
+        </ng-template>
+      </mat-tab>
+    </mat-tab-group>
+  } @else {
+    <mat-progress-bar mode="indeterminate" />
+  }
+</div>

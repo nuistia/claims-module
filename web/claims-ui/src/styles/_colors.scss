@@ -1,0 +1,63 @@
+@use 'sass:map';
+
+// Neutral colours of the app: page, surfaces, text and borders, as light / dark pairs.
+// A calm, warm off-white look with a muted green accent. The spec gives no colours for these;
+// the only spec colours are the claim statuses (_status-colors.scss).
+// The accent is the primary palette, generated from $brand-primary-seed (_tokens.scss).
+
+$light: (
+  page: #faf9f5,
+  surface: #ffffff,
+  surface-muted: #f3f1ea,
+  surface-strong: #ebe8df,
+  text: #1f1e1b,
+  text-muted: #6b6960,
+  border: #e6e3d9,
+  border-strong: #d4d0c3,
+);
+
+$dark: (
+  page: #1f1f1d,
+  surface: #2a2a27,
+  surface-muted: #30302c,
+  surface-strong: #383833,
+  text: #ecebe6,
+  text-muted: #a5a399,
+  border: #3a3a35,
+  border-strong: #4a4a44,
+);
+
+// light-dark() picks the value for the current `color-scheme` of <html> (ThemeService).
+@function pair($name) {
+  @return light-dark(map.get($light, $name), map.get($dark, $name));
+}
+
+// ----- Signal colours -----
+// The spec names these hues for a few places: green and amber for the in-force badge and the
+// authority indicator (s.11.2), amber for pending amounts and green / red for increases and
+// decreases (s.11.3). The shades are ours, muted to fit the calm palette, with a light / dark pair
+// each. They are also used for the snackbar severities (s.11.4).
+$signal-light: (
+  success: #2f6b3a,
+  success-surface: #e3eee2,
+  warning: #8a5a00,
+  warning-surface: #fbeed2,
+  danger: #a3312a,
+  danger-surface: #f8e1de,
+);
+
+$signal-dark: (
+  success: #9fd0a3,
+  success-surface: #233a26,
+  warning: #f0c36b,
+  warning-surface: #3d311a,
+  danger: #f2a39b,
+  danger-surface: #452522,
+);
+
+// Emits --signal-<name> custom properties, so components can use var(--signal-warning).
+@mixin signal-color-properties {
+  @each $name, $light-value in $signal-light {
+    --signal-#{$name}: light-dark(#{$light-value}, #{map.get($signal-dark, $name)});
+  }
+}

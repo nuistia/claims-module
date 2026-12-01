@@ -1,0 +1,42 @@
+@use 'tokens';
+
+h2 {
+  margin: 0;
+  font: var(--mat-sys-title-medium);
+}
+
+.hint {
+  margin: tokens.$space-xxs 0 tokens.$space-m;
+  color: var(--mat-sys-on-surface-variant);
+  font-size: tokens.$font-size-small;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: tokens.$space-m;
+}
+
+.search {
+  flex: 1;
+}
+
+// Lines up with the outline field, whose label sits on its top border.
+button {
+  margin-top: tokens.$space-xs;
+}
+
+.option-main {
+  margin-right: tokens.$space-s;
+  font-weight: tokens.$font-weight-medium;
+}
+
+.option-sub {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.spinner {
+  display: inline-block;
+  margin-right: tokens.$space-s;
+  vertical-align: middle;
+}

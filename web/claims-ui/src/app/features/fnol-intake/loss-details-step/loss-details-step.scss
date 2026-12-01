@@ -1,0 +1,98 @@
+@use 'tokens';
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-xs;
+}
+
+.policy {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-m;
+  margin-bottom: tokens.$space-m;
+}
+
+.full {
+  width: 100%;
+}
+
+.row {
+  display: flex;
+  gap: tokens.$space-m;
+}
+
+.grow {
+  flex: 1;
+}
+
+.note {
+  margin: 0;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.option-main {
+  font-weight: tokens.$font-weight-medium;
+}
+
+.option-sub {
+  margin-left: tokens.$space-s;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.policy-card {
+  padding: tokens.$space-m;
+  border: tokens.$border-width solid var(--mat-sys-outline-variant);
+  border-radius: tokens.$radius-l;
+  background: var(--mat-sys-surface-container-low);
+}
+
+.policy-head {
+  display: flex;
+  align-items: center;
+  gap: tokens.$space-s;
+}
+
+.policy-number {
+  font-weight: tokens.$font-weight-medium;
+}
+
+.client {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+// Spec s.11.2: green when the loss date is in the policy period, amber otherwise.
+.badge {
+  margin-left: auto;
+  padding: tokens.$space-xxs tokens.$space-s;
+  border-radius: tokens.$radius-pill;
+  font-size: tokens.$font-size-small;
+  font-weight: tokens.$font-weight-medium;
+  line-height: tokens.$line-height-badge;
+  background: var(--signal-warning-surface);
+  color: var(--signal-warning);
+
+  &.in-force {
+    background: var(--signal-success-surface);
+    color: var(--signal-success);
+  }
+}
+
+.policy-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: tokens.$space-xs tokens.$space-m;
+  margin: tokens.$space-s 0 0;
+
+  dt {
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.met {
+  color: var(--signal-success);
+}

@@ -1,0 +1,306 @@
+# Deploys ClaimsModule to Azure. Runs on every push to main (a release, decisions.md Z15) and can also be started by hand from
+# the Actions tab (Run workflow).
+# Signs in to Azure through OpenID Connect (no stored password): see docs/azure-setup.md.
+# The jobs run in the GitHub environment "production", which holds AZURE_CLIENT_ID, AZURE_TENANT_ID,
+# AZURE_SUBSCRIPTION_ID (variables) and JWT_SIGNING_KEY (secret).
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # lets the job request the OIDC token that Azure exchanges for a sign-in
+
+# Two deployments never run at the same time; a second one waits for the first.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  RESOURCE_GROUP: rg-claimsmodule
+
+jobs:
+  infrastructure:
+    name: Infrastructure (Bicep)
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    outputs:
+      apiAppName: ${{ steps.deploy.outputs.apiAppName }}
+      apiUrl: ${{ steps.deploy.outputs.apiUrl }}
+      sqlServerName: ${{ steps.deploy.outputs.sqlServerName }}
+      sqlServerFqdn: ${{ steps.deploy.outputs.sqlServerFqdn }}
+      sqlDatabaseName: ${{ steps.deploy.outputs.sqlDatabaseName }}
+      staticWebAppName: ${{ steps.deploy.outputs.staticWebAppName }}
+      frontendUrl: ${{ steps.deploy.outputs.frontendUrl }}
+
+    env:
+      JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }} # read by infra/main.bicepparam
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Check the signing key secret
+        run: |
+          if [ ${#JWT_SIGNING_KEY} -lt 32 ]; then
+            echo "::error::The production environment secret JWT_SIGNING_KEY is missing or shorter than 32 characters."
+            exit 1
+          fi
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # Lists what the deployment would create, change or delete, in the run log.
+      - name: Preview changes (what-if)
+        run: |
+          az deployment group what-if \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "claimsmodule-${{ github.run_number }}" \
+            --parameters infra/main.bicepparam
+
+      - name: Deploy Bicep templates
+        id: deploy
+        run: |
+          outputs=$(az deployment group create \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "claimsmodule-${{ github.run_number }}" \
+            --parameters infra/main.bicepparam \
+            --query properties.outputs --output json)
+          # Each template output becomes a step output (name=value) for the later jobs.
+          echo "$outputs" | jq -r 'to_entries[] | "\(.key)=\(.value.value)"' >> "$GITHUB_OUTPUT"
+
+  database:
+    name: Database (migrations and API user)
+    needs: infrastructure
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+
+    env:
+      SQL_SERVER_NAME: ${{ needs.infrastructure.outputs.sqlServerName }}
+      SQL_SERVER_FQDN: ${{ needs.infrastructure.outputs.sqlServerFqdn }}
+      SQL_DATABASE: ${{ needs.infrastructure.outputs.sqlDatabaseName }}
+      API_APP_NAME: ${{ needs.infrastructure.outputs.apiAppName }}
+      FIREWALL_RULE: github-run-${{ github.run_id }}
+      # Read by the design-time DbContext factory, both when the bundle is built and when it runs.
+      # "Active Directory Default" signs in with the Azure CLI session from the sign-in step: the deploy
+      # identity is the server's Entra admin, so no SQL password exists.
+      ConnectionStrings__ClaimsDb: Server=tcp:${{ needs.infrastructure.outputs.sqlServerFqdn }},1433;Database=${{ needs.infrastructure.outputs.sqlDatabaseName }};Authentication=Active Directory Default;Encrypt=True;Connect Timeout=120
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      # A migration bundle is one executable that applies every pending migration.
+      - name: Build the migration bundle
+        run: |
+          dotnet tool restore
+          dotnet ef migrations bundle \
+            --project src/ClaimsModule.Persistence \
+            --startup-project src/ClaimsModule.API \
+            --configuration Release \
+            --output efbundle \
+            --force
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # The SQL server only accepts Azure services; this runner's address is let in for this job only.
+      - name: Open the SQL firewall for this runner
+        run: |
+          runner_ip=$(curl --silent --fail https://api.ipify.org)
+          az sql server firewall-rule create \
+            --resource-group "$RESOURCE_GROUP" \
+            --server "$SQL_SERVER_NAME" \
+            --name "$FIREWALL_RULE" \
+            --start-ip-address "$runner_ip" \
+            --end-ip-address "$runner_ip" \
+            --output none
+
+      # The serverless database may be paused; the first connection wakes it, which can take up to a minute.
+      # Already applied migrations are skipped, so the step is safe to run on every deploy.
+      - name: Apply migrations
+        run: ./efbundle
+
+      - name: Install sqlcmd
+        run: |
+          curl --silent --fail --location \
+            https://github.com/microsoft/go-sqlcmd/releases/download/v1.8.2/sqlcmd-linux-amd64.tar.bz2 \
+            | tar --extract --bzip2 --directory "$RUNNER_TEMP" sqlcmd
+
+      # Creates a database user for the API's managed identity, from its client id, so the server needs
+      # no directory read permission. Safe to run on every deploy: it only adds what is missing.
+      - name: Create the API's database user
+        run: |
+          principal_id=$(az webapp identity show \
+            --resource-group "$RESOURCE_GROUP" --name "$API_APP_NAME" \
+            --query principalId --output tsv)
+          client_id=$(az rest --method get \
+            --url "https://management.azure.com/subscriptions/${{ vars.AZURE_SUBSCRIPTION_ID }}/resourceGroups/$RESOURCE_GROUP/providers/Microsoft.Web/sites/$API_APP_NAME/providers/Microsoft.ManagedIdentity/identities/default?api-version=2023-01-31" \
+            --query properties.clientId --output tsv)
+          echo "API managed identity: principal $principal_id, client $client_id"
+          # SQL Server stores an Entra user's SID as the client id's bytes in GUID (little-endian) order.
+          sid=$(python3 -c "import sys, uuid; print('0x' + uuid.UUID(sys.argv[1]).bytes_le.hex().upper())" "$client_id")
+
+          cat > create-api-user.sql <<SQL
+          IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'$API_APP_NAME')
+              CREATE USER [$API_APP_NAME] WITH SID = $sid, TYPE = E;
+          ALTER ROLE db_datareader ADD MEMBER [$API_APP_NAME];
+          ALTER ROLE db_datawriter ADD MEMBER [$API_APP_NAME];
+          -- Hangfire creates and upgrades its own HangFire schema when the API starts.
+          ALTER ROLE db_ddladmin ADD MEMBER [$API_APP_NAME];
+          -- The audit log is append-only (spec 14.2): no UPDATE or DELETE permission, whatever the roles grant.
+          DENY UPDATE, DELETE ON dbo.ClaimAuditLog TO [$API_APP_NAME];
+          SQL
+
+          "$RUNNER_TEMP/sqlcmd" \
+            --server "$SQL_SERVER_FQDN" \
+            --database-name "$SQL_DATABASE" \
+            --authentication-method ActiveDirectoryDefault \
+            --exit-on-error \
+            --input-file create-api-user.sql
+
+      - name: Close the SQL firewall again
+        if: always()
+        run: |
+          az sql server firewall-rule delete \
+            --resource-group "$RESOURCE_GROUP" \
+            --server "$SQL_SERVER_NAME" \
+            --name "$FIREWALL_RULE" \
+            --output none || true
+
+  api:
+    name: API (App Service)
+    needs: [infrastructure, database]
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Publish the API
+        run: dotnet publish src/ClaimsModule.API --configuration Release --output publish
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy to App Service
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ needs.infrastructure.outputs.apiAppName }}
+          package: publish
+
+  frontend:
+    name: Frontend (Static Web App)
+    needs: [infrastructure, api]
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web/claims-ui
+
+    env:
+      API_URL: ${{ needs.infrastructure.outputs.apiUrl }}
+      STATIC_WEB_APP_NAME: ${{ needs.infrastructure.outputs.staticWebAppName }}
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/claims-ui/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # One build serves every environment: the app reads the API's address from config.json at start-up.
+      - name: Write config.json with the API address
+        run: |
+          jq -n --arg apiBaseUrl "$API_URL" '{ apiBaseUrl: $apiBaseUrl }' > dist/claims-ui/browser/config.json
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # The deployment token is read with the deploy identity (Contributor), so no extra secret is stored.
+      - name: Get the Static Web App deployment token
+        run: |
+          token=$(az staticwebapp secrets list \
+            --resource-group "$RESOURCE_GROUP" --name "$STATIC_WEB_APP_NAME" \
+            --query properties.apiKey --output tsv)
+          echo "::add-mask::$token"
+          echo "SWA_DEPLOYMENT_TOKEN=$token" >> "$GITHUB_ENV"
+
+      # The app is already built, so the action only uploads the folder.
+      - name: Deploy to Static Web App
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ env.SWA_DEPLOYMENT_TOKEN }}
+          action: upload
+          app_location: web/claims-ui/dist/claims-ui/browser
+          skip_app_build: true
+
+  summary:
+    name: URLs
+    needs: [infrastructure, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Show the URLs
+        run: |
+          echo "API:      ${{ needs.infrastructure.outputs.apiUrl }}"
+          echo "Frontend: ${{ needs.infrastructure.outputs.frontendUrl }}"

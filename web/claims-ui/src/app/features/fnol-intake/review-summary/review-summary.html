@@ -1,0 +1,86 @@
+<h3>{{ labels.review }}</h3>
+
+<table class="summary">
+  <tbody>
+    <tr>
+      <th scope="row">{{ labels.reviewPolicy }}</th>
+      <td>
+        @if (policy(); as policy) {
+          {{ policy.policyNumber }} · {{ policy.clientName }}
+        } @else {
+          {{ labels.reviewNoPolicy }}
+        }
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">{{ labels.lossDate }}</th>
+      <td>
+        @if (lossDate(); as lossDate) {
+          {{ lossDate | date: dateTimeFormat }}
+        } @else {
+          {{ emptyValue }}
+        }
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">{{ labels.causeOfLoss }}</th>
+      <td>
+        @if (cause(); as cause) {
+          {{ cause.code }} · {{ cause.name }}
+        } @else {
+          {{ emptyValue }}
+        }
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">{{ labels.lossDescription }}</th>
+      <td class="pre">{{ text(details().lossDescription) }}</td>
+    </tr>
+    <tr>
+      <th scope="row">{{ labels.lossLocation }}</th>
+      <td>{{ text(details().lossLocation) }}</td>
+    </tr>
+    <tr>
+      <th scope="row">{{ labels.estimatedLoss }}</th>
+      <td>
+        @if (details().estimatedLossAmount !== null) {
+          {{ details().estimatedLossAmount | money }}
+        } @else {
+          {{ emptyValue }}
+        }
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">{{ labels.reviewParties }}</th>
+      <td>
+        @for (party of partiesAndRisks().parties; track $index) {
+          <div>{{ partyName(party) }} ({{ partyRoleLabels[party.role!] }})</div>
+        } @empty {
+          {{ emptyValue }}
+        }
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">{{ labels.reviewRiskObjects }}</th>
+      <td>
+        @for (riskObject of partiesAndRisks().riskObjects; track $index) {
+          <div>
+            {{ riskObject.assetDescription }} ({{ assetTypeLabels[riskObject.assetType!] }})
+          </div>
+        } @empty {
+          {{ emptyValue }}
+        }
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">{{ labels.reviewReserve }}</th>
+      <td>
+        @if (reserve(); as reserve) {
+          {{ componentLabels[reserve.component] }} · {{ reserve.amount | money }}
+        } @else {
+          {{ emptyValue }}
+        }
+      </td>
+    </tr>
+  </tbody>
+</table>

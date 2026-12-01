@@ -1,0 +1,100 @@
+@use 'tokens';
+
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: tokens.$space-l;
+
+  h1 {
+    margin: 0;
+  }
+}
+
+.count {
+  margin: tokens.$space-xs 0 0;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: tokens.$space-s;
+  margin-bottom: tokens.$space-m;
+}
+
+.filter {
+  width: tokens.$filter-field-width;
+}
+
+.filter-wide {
+  width: tokens.$filter-field-width-wide;
+}
+
+.table-card {
+  overflow: hidden;
+  border: tokens.$border-width solid var(--mat-sys-outline-variant);
+  border-radius: tokens.$radius-l;
+  background: var(--mat-sys-surface-container-lowest);
+}
+
+.progress {
+  height: tokens.$progress-bar-height;
+}
+
+table {
+  width: 100%;
+
+  &.stale {
+    opacity: tokens.$stale-opacity;
+  }
+}
+
+.row {
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    outline: none;
+    background: var(--mat-sys-surface-container);
+  }
+}
+
+.claim-number {
+  font-weight: tokens.$font-weight-medium;
+}
+
+.amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: tokens.$space-s;
+}
+
+.empty {
+  padding: tokens.$empty-state-padding tokens.$space-l;
+  text-align: center;
+}
+
+.empty-title {
+  margin: 0 0 tokens.$space-xs;
+  font: var(--mat-sys-title-medium);
+}
+
+.empty-hint {
+  margin: 0 0 tokens.$space-m;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+mat-paginator {
+  border-top: tokens.$border-width solid var(--mat-sys-outline-variant);
+
+  &.hidden {
+    display: none;
+  }
+}

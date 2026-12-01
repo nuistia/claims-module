@@ -1,0 +1,78 @@
+// Design tokens: the one place to change fonts, spacing and sizes of the app's own styles.
+// Colours live in _colors.scss (neutrals), _status-colors.scss (spec 11.1) and the generated
+// _theme-colors.scss (accent palette).
+
+// ----- Brand -----
+// Seed colours of the generated palettes in _theme-colors.scss: a muted green accent and warm
+// greys. To change them, run from web/claims-ui:
+// ng generate @angular/material:theme-color --primary-color='<accent>' --neutral-color='<grey>'
+//   --neutral-variant-color='<grey>' --directory=src/styles/ --is-scss
+$brand-primary-seed: #5a7a5e;
+$brand-neutral-seed: #7d7a70;
+$brand-neutral-variant-seed: #7a786c;
+
+// ----- Typography -----
+// Serif for titles, sans-serif for everything else (loaded in index.html).
+// Each list is one string with the inner quotes kept: Material writes the value into CSS
+// variables, and an unquoted name starting with a digit ("Source Serif 4") would be invalid there.
+$font-family-heading: "'Source Serif 4', Georgia, 'Times New Roman', serif";
+$font-family-body: "Inter, 'Segoe UI', Arial, sans-serif";
+$font-size-base: 14px;
+$font-size-small: 12px;
+$font-size-title: 20px;
+$font-weight-heading: 500;
+$font-weight-medium: 500;
+$line-height-badge: 20px;
+
+// ----- Spacing (4px grid) -----
+$space-xxs: 2px;
+$space-xs: 4px;
+$space-s: 8px;
+$space-m: 16px;
+$space-l: 24px;
+$space-xl: 32px;
+
+// ----- Shapes -----
+$radius-s: 6px;
+$radius-m: 8px;
+$radius-l: 12px;
+$radius-pill: 999px;
+$border-width: 1px;
+
+// ----- Layout -----
+// Spec 11.4: the layout must work from 1280px wide.
+$layout-min-width: 1280px;
+$layout-content-max-width: 1200px;
+$toolbar-height: 56px;
+
+// ----- Claims dashboard -----
+$filter-field-width: 200px;
+// The loss date range holds two dates side by side.
+$filter-field-width-wide: 260px;
+// Space kept for the progress bar, so the table doesn't jump while a page loads.
+$progress-bar-height: 4px;
+// Rows of the previous page fade while the next page loads.
+$stale-opacity: 0.6;
+$empty-state-padding: 64px;
+
+// ----- FNOL intake form -----
+// The form's width; the stepper and its fields fit comfortably at the 1280px minimum.
+$fnol-form-max-width: 880px;
+// Party and risk object cards wrap into columns of at least this width.
+$fnol-card-min-width: 260px;
+// The label column of the review summary.
+$fnol-review-label-width: 220px;
+
+// ----- Claim detail -----
+// The label column of the Overview tab's facts.
+$claim-detail-label-width: 160px;
+
+// ----- Claim detail: Reserves, Documents, Audit Log -----
+// One summary card per reserve component, side by side (spec s.6.1 has four).
+$reserve-card-columns: 4;
+// How long the Add Reserve panel takes to slide in.
+$panel-slide-duration: 200ms;
+// The upload progress bar's width.
+$upload-progress-width: 240px;
+// The time column of the Audit Log.
+$audit-time-width: 160px;

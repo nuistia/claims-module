@@ -1,0 +1,18 @@
+@use 'tokens';
+
+.user-button {
+  gap: tokens.$space-s;
+}
+
+.name {
+  margin-left: tokens.$space-s;
+}
+
+.role {
+  margin-left: tokens.$space-s;
+  padding: 0 tokens.$space-s;
+  border: tokens.$border-width solid var(--mat-sys-outline-variant);
+  border-radius: tokens.$radius-pill;
+  font-size: tokens.$font-size-small;
+  color: var(--mat-sys-on-surface-variant);
+}

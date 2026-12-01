@@ -1,0 +1,15 @@
+@use 'tokens';
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: tokens.$space-m;
+}
+
+.grow {
+  flex: 1;
+}
+
+mat-button-toggle-group {
+  margin-top: tokens.$space-xs;
+}

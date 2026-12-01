@@ -1,0 +1,21 @@
+@use 'tokens';
+
+.message {
+  margin: 0;
+}
+
+.details {
+  margin: tokens.$space-s 0 0;
+  padding-left: tokens.$space-l;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.reason {
+  width: 100%;
+  margin-top: tokens.$space-m;
+}
+
+.destructive {
+  background: var(--mat-sys-error);
+  color: var(--mat-sys-on-error);
+}
