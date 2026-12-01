@@ -1,6 +1,6 @@
 # ClaimsModule Architecture
 
-> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is built: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries and audit log, claim maintenance, the status workflow, the reserve workflow and its endpoints, the Hangfire jobs (GL posting with retries and recovery, SLA monitoring), claim documents (upload, list, 1-hour download links on Azure Blob or local storage) and the Idempotency-Key header. Phase 4 (frontend) has started: the Angular app shell (themes, layout, lazy routes), its CI checks and the core layer (typed API services, mock auth with a role switcher, interceptors, error snackbars and the shared pieces) are in place; the screens follow.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
+> **Status: Phase 1 design approved; the Domain and Persistence layers (schema, initial migration, seed data) are implemented and tested; CI and the Azure deployment (Bicep templates and the deploy workflow) work. Phase 3 (backend) is built: the MediatR pipeline, the API host with auth and error handling, FNOL intake, the claim queries and audit log, claim maintenance, the status workflow, the reserve workflow and its endpoints, the Hangfire jobs (GL posting with retries and recovery, SLA monitoring), claim documents (upload, list, 1-hour download links on Azure Blob or local storage) and the Idempotency-Key header. Phase 4 (frontend) has started: the Angular app shell (themes, layout, lazy routes), its CI checks and the core layer (typed API services, mock auth with a role switcher, interceptors, error snackbars and the shared pieces) are in place, and the claims dashboard is built; the FNOL form and the claim detail follow.** Items marked _(Phase N)_ are designed but not built yet; they arrive in that phase. Open questions are in [section 10](#10-open-questions); every decision is logged in [`docs/decisions.md`](docs/decisions.md).
 
 ClaimsModule is a standalone vertical slice of an insurance Claims Management system. It covers First Notice of Loss (FNOL) intake, the claim lifecycle, reserve management with authority-based approval, simulated general-ledger (GL) posting, document storage and an immutable audit log.
 
@@ -527,6 +527,7 @@ Routes as in spec section 10 and assessment 3.3. JSON enums are sent and read as
 | `POST /api/claims/{id}/validation-issues/{issueId}/waive` | Overrides an open Critical issue; a reason is required (spec 4.2 "or all waived"). Handler and above (decisions.md D8). |
 | `PUT /api/claims/{id}/reserve-limit-override` | BR-R-05 manager override flag |
 | `PUT /api/claims/{id}/notes` | Editable notes on the Overview tab (spec 11.3). At most 4000 characters, our limit (decisions.md B13). |
+| `GET /api/claims?assignedHandler=` | The dashboard's handler text search (spec 11.1); spec 10.1 lists only `assignedHandlerId`. Matches part of the handler's display name (decisions.md F1). |
 | `GET /api/policies/{id}/coverage` | Assessment 3.3.2 |
 | `POST /api/auth/token` | Mock login (dev/test) |
 
@@ -534,7 +535,7 @@ Routes as in spec section 10 and assessment 3.3. JSON enums are sent and read as
 
 ## 6. Frontend architecture
 
-Angular 22 (the spec asks for 18+) with standalone components, signals and zoneless change detection, Angular Material 22, Reactive Forms and Vitest (decisions.md F11). File names follow the current Angular style guide: `shell.ts` holds class `Shell`, with no `.component` suffix. _Built so far: the app shell, themes, styling tokens, the three lazy routes with placeholder pages, and the core layer (`api/`, `core/`, `shared/`); the feature folders get their screens next._
+Angular 22 (the spec asks for 18+) with standalone components, signals and zoneless change detection, Angular Material 22, Reactive Forms and Vitest (decisions.md F11). File names follow the current Angular style guide: `shell.ts` holds class `Shell`, with no `.component` suffix. _Built so far: the app shell, themes, styling tokens, the three lazy routes, the core layer (`api/`, `core/`, `shared/`) and the claims dashboard; the FNOL form and the claim detail still show placeholder pages._
 
 ```
 web/claims-ui/
@@ -566,7 +567,7 @@ web/claims-ui/
         ├── shared/      status badge, money pipe, confirm dialog (with an optional reason), authority indicator,
         │                applyServerErrors (422 messages onto form fields)
         └── features/
-            ├── claims-list/   (lazy) dashboard table, filters
+            ├── claims-list/   (lazy) dashboard: filter bar, table, paginator, empty state; claims-list-state.ts maps URL ↔ filters
             ├── fnol-intake/   (lazy) 3-step stepper, one FormGroup per step
             └── claim-detail/  (lazy) header + 5 tabs
 ```
@@ -582,7 +583,8 @@ web/claims-ui/
 - **Form errors:** `applyServerErrors` puts 422 messages under the matching form fields and returns the rest for the top of the step (F19).
 - **Shared pieces:** the status badge (spec 11.1 colours from the `--status-*` properties), the `money` pipe (`$12,500.00`), a confirm dialog that can ask for a reason, and the authority indicator (spec 11.2 step 3), which reads the thresholds from `GET /api/reference/reserve-authority` (F16), so the frontend and backend can't disagree on them.
 - **Readings for the screens** (decisions.md F1 to F10): handler name filter on the list endpoint (F1), a no-save `intake-check` call for the warnings dialog before Create Claim (F2), API errors in a snackbar from one interceptor plus inline 422 errors (F3), mock users signing in through the real token endpoint (F4), validation issues and Link policy on the Overview tab (F5), transaction type and the manager override in the reserve panel (F6), an SLA breached marker (F7), a fresh download link per click (F8), one Idempotency-Key per FNOL form (F9), and the API address read from `config.json` at start-up (F10).
-- **Tests:** unit tests only, run with `npm run test:ci` (F15): services (URLs, parameters, headers, caching), interceptors, auth, the 422 mapping, the pipe, the authority rule with boundary values and the shared components.
+- **Dashboard** (spec 11.1, decisions.md F1, F7, F21, F22): the filters and the page live in the URL, which is the single source of truth. The form and the paginator only change the URL (`replaceUrl`, so Back leaves the dashboard); each URL change loads its page through `switchMap`, which drops the answer of an older request, so a slow response can't overwrite newer filters. The handler search waits 300 ms after typing (`debounceTime`), and a filter change goes back to page 1. Hand-edited URL values that make no sense (an unknown status, a page size the paginator doesn't offer, a date that doesn't exist) fall back to no filter or the default. Rows open the claim detail by click or Enter; amounts are right-aligned; an empty result shows a message with Clear filters, or Log New Claim when there are no filters. Page sizes, the debounce, column names and texts are constants in `core/constants/claims-list.ts`, and sizes are tokens in `_tokens.scss`.
+- **Tests:** unit tests only, run with `npm run test:ci` (F15): services (URLs, parameters, headers, caching), interceptors, auth, the 422 mapping, the pipe, the authority rule with boundary values, the shared components, and the dashboard (URL ↔ filter mapping with boundary values, the query it sends, its rows, row click and both empty states).
 
 ---
 

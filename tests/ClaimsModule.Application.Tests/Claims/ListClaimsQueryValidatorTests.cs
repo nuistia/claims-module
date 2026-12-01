@@ -62,5 +62,15 @@ public class ListClaimsQueryValidatorTests
         Assert.Equal(expectedValid, _validator.Validate(query).IsValid);
     }
 
+    [Theory]
+    [InlineData(ListClaimsQueryValidator.SearchMaxLength, true)]
+    [InlineData(ListClaimsQueryValidator.SearchMaxLength + 1, false)]
+    public void Validate_AssignedHandlerLength_Boundary(int length, bool expectedValid)
+    {
+        var query = new ListClaimsQuery { AssignedHandler = new string('a', length) };
+
+        Assert.Equal(expectedValid, _validator.Validate(query).IsValid);
+    }
+
     #endregion
 }

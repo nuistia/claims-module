@@ -20,3 +20,6 @@ export const AuthorityIndicatorLabels: Readonly<Record<RequiredAuthority, string
 
 /** Placeholder for an empty value. */
 export const EmptyValue = '—';
+
+/** Angular date pipe format for dates in tables, for example "Jun 15, 2025". */
+export const DisplayDateFormat = 'mediumDate';

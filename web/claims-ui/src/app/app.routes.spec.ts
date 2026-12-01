@@ -2,6 +2,9 @@ import { Location } from '@angular/common';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { of } from 'rxjs';
+import { ClaimsService } from './api/claims.service';
+import { ReferenceDataService } from './api/reference-data.service';
 import { routes } from './app.routes';
 import { ClaimDetailPage } from './features/claim-detail/claim-detail-page';
 import { ClaimsListPage } from './features/claims-list/claims-list-page';
@@ -11,7 +14,14 @@ describe('app routes', () => {
   let harness: RouterTestingHarness;
 
   beforeEach(async () => {
-    TestBed.configureTestingModule({ providers: [provideRouter(routes)] });
+    // The dashboard loads claims and cause of loss codes; these tests only check routing.
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(routes),
+        { provide: ClaimsService, useValue: { list: () => of(null) } },
+        { provide: ReferenceDataService, useValue: { causeOfLossCodes: () => of([]) } },
+      ],
+    });
     harness = await RouterTestingHarness.create();
   });
 

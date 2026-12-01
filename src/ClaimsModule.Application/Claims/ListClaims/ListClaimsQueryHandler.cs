@@ -5,6 +5,7 @@ using ClaimsModule.Application.Common;
 using ClaimsModule.Application.Messaging;
 using ClaimsModule.Domain.Claims;
 using ClaimsModule.Domain.Common.Results;
+using ClaimsModule.Domain.Users;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClaimsModule.Application.Claims.ListClaims;
@@ -26,7 +27,7 @@ internal sealed class ListClaimsQueryHandler : IQueryHandler<ListClaimsQuery, Pa
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var claims = ApplyFilters(_readDb.Claims, request);
+        var claims = ApplyFilters(_readDb.Claims, _readDb.AppUsers, request);
         var totalCount = await claims.CountAsync(cancellationToken);
 
         var items = await claims
@@ -42,7 +43,7 @@ internal sealed class ListClaimsQueryHandler : IQueryHandler<ListClaimsQuery, Pa
         return new PagedResult<ClaimSummaryDto>(items, request.Page, request.PageSize, totalCount);
     }
 
-    private static IQueryable<Claim> ApplyFilters(IQueryable<Claim> claims, ListClaimsQuery request)
+    private static IQueryable<Claim> ApplyFilters(IQueryable<Claim> claims, IQueryable<AppUser> users, ListClaimsQuery request)
     {
         if (request.Status is { Count: > 0 } statuses)
         {
@@ -65,6 +66,15 @@ internal sealed class ListClaimsQueryHandler : IQueryHandler<ListClaimsQuery, Pa
         if (request.AssignedHandlerId is { } handlerId)
         {
             claims = claims.Where(c => c.AssignedHandlerId == handlerId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.AssignedHandler))
+        {
+            var handlerPattern = $"%{LikePattern.Escape(request.AssignedHandler.Trim())}%";
+            var handlerIds = users
+                .Where(u => EF.Functions.Like(u.DisplayName, handlerPattern, LikePattern.EscapeCharacter))
+                .Select(u => u.Id);
+            claims = claims.Where(c => c.AssignedHandlerId != null && handlerIds.Contains(c.AssignedHandlerId.Value));
         }
 
         if (!string.IsNullOrWhiteSpace(request.CauseOfLossCode))

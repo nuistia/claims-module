@@ -32,12 +32,14 @@ export interface ClaimSummary {
   isSlaBreached: boolean;
 }
 
-/** `GET /api/claims` filters (spec s.10.1). Every one is optional; they combine with AND. */
+/** `GET /api/claims` filters (spec s.10.1, s.11.1). Every one is optional; they combine with AND. */
 export interface ListClaimsQuery {
   status?: ClaimStatus[];
   dateFrom?: IsoDate;
   dateTo?: IsoDate;
   assignedHandlerId?: Guid;
+  /** Part of the assigned handler's name: the dashboard's handler search (decisions.md F1). */
+  assignedHandler?: string;
   causeOfLossCode?: string;
   policyId?: Guid;
   /** Part of a claim number or a client name. */
